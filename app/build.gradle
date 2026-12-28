@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' version '8.9.2' }
+def personal = project.hasProperty('personalSheets')
+android {
+    namespace 'app.zhangye.local'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'app.zhangye.offline'
+        minSdk 26
+        targetSdk 35
+        versionCode 13
+        versionName '1.6.0'
+        if (project.hasProperty('lite')) { ndk { abiFilters 'arm64-v8a' } }
+    }
+    sourceSets.main.java.srcDir(personal ? 'src/sync/java' : 'src/offgrid/java')
+    if (personal) sourceSets.main.manifest.srcFile('src/sync/AndroidManifest.xml')
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes { release { minifyEnabled false } }
+}
+dependencies {
+    if (personal) implementation 'com.google.android.gms:play-services-auth:21.5.0'
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+}

@@ -1,0 +1,217 @@
+'use strict';
+const LocalUI=(()=>{
+ let origin='unlock',kind='',form={},proposed=null,extra='',previous='',snapshot=null;
+ const presets=['微信零钱','支付宝余额','现金','银行卡'];
+ const B=LocalBook;
+ const names={new:'新建账本',account:'添加账户',holding:'登记持仓',fx:'更新汇率',friend:'登记往来',order:'添加待收订单',receipt:'核对闲鱼到账',privacy:'本地数据说明',erase:'清除本机账本'};
+ const input=(name,k,attr='')=>`<label>${esc(name)}<input id="ob-${k}" value="${esc(form[k]??'')}" ${attr}></label>`;
+ const amountBox=(name,k='b',placeholder='0.00')=>input(name,k,`inputmode="decimal" maxlength="14" placeholder="${placeholder}"`);
+ const select=(name,k,options)=>`<label>${esc(name)}<select id="ob-${k}">${options.map(v=>Array.isArray(v)?option(v[0],v[1],form[k]):option(v,v,form[k])).join('')}</select></label>`;
+ const optional=(key,name)=>`<label class="check"><input type="checkbox" id="ob-${key}" ${form[key]?'checked':''}><span>${esc(name)}</span></label>`;
+ const textBox=(name,k,ph,len=40)=>input(name,k,`maxlength="${len}" placeholder="${ph}" autocomplete="off"`);
+ const ccyNames={CNY:'人民币',USD:'美元',JPY:'日元',HKD:'港币',KRW:'韩元'};
+ function begin(k,id=''){
+   origin=page;kind=k;proposed=null;snapshot=db;form={};extra='';
+   switch(k){
+     case 'new': form={on0:true,on1:true,on2:true};break;
+     case 'account':case 'holding':form={ccy:'CNY',type:'asset'};break;
+     case 'friend':form.dir='收';break;
+     case 'fx':{
+       if(!B.activeCurrencies(db).includes(id))throw Error('请选择外币');
+       form={ccy:id,fx:(db.priceFX||db.rates)[id],cash:(db.priceCash||db.rates)[id],date:L.day()}; break;
+     }
+     case 'receipt':{
+       const prior=m.orders.find(o=>o.id===id.id),choices=B.wallets(db);
+       const preferred=id.channelHint==='默认支付宝'&&prior?.account?prior.account:id.method;
+       form={...id,account:choices.includes(preferred)?preferred:'',matched:prior?.id||'',tier:prior?.tier||id.tier,
+         title:prior?.title||id.title,qty:id.qty||prior?.qty||'',amount:id.amount||prior?.gross||'',
+         shipped:prior?.shipped||id.shipped,paidOn:id.paidOn||L.day()};
+       break;
+     }
+     case 'order':form={tier:'普通',account:B.wallets(db).includes('支付宝余额')?'支付宝余额':B.wallets(db)[0],status:'已发货',qty:1,...(id&&typeof id==='object'?id:{})};break;
+   }
+   goto('localForm');
+ }
+ function onboarding(){
+   return `<div class="start"><header>${brand}<span class="pill ok">${ic('lock')}${Restore.bundled()?'私用迁移包':'本机保存'}</span></header>
+     <div class="ticket"><div class="ticketTop"><h2>从第一笔开始</h2>
+     <p>选好常用账户，填入期初余额。以后用一句话或一张截图记账。</p></div>${tear}
+     <div class="ticketBody">${btn('local-new',ic('plus')+'新建账本','primary full mt')}
+     <div class="restorePair mt">${btn('codeEntry',ic('lock')+'解析历史码','soft')}${btn('file',ic('down')+'导入文件','soft')}</div></div></div>
+     ${list(action('sample','先试用演示账本','使用虚构数据体验分摊和分类'))}
+     <div class="localFoot">${ic('lock')}<span>账本保存在本机，换机前请备份。<br>${SheetUI.enabled()?'点「同步表格」时才连接 Google。':'无需登录，应用没有联网权限。'}</span></div>
+     ${btn('local-privacy','本地数据说明 '+ic('next'),'link full')}</div>`;
+ }
+ function prepare(){
+   let s=title('常用账户','<small>期初余额 · 人民币</small>')+
+   `<div class="list initList">${presets.map((name,i)=>`<div class="spread">${optional('on'+i,name)}<input aria-label="${name}起始余额" id="ob-b${i}" value="${esc(form['b'+i]||'')}" maxlength="13" inputmode="decimal" placeholder="0.00" ${form['on'+i]?'':'disabled'}></div>`).join('')}</div>`;
+   return s+title('其他人民币账户','<small>选填</small>')+`<div class="card two">${textBox('账户名','name','如工资卡',28)}${amountBox('期初余额')}</div>`+
+      note('留空金额按 0 元。建账后可到「资产」添加外币、信用账户和投资。期初余额不计收入。')+
+      (db?note('新建后将替换当前演示账本，请先导出想保留的记录。',true):'');
+ }
+ function financial(){
+   const invest=kind==='holding',foreign=form.ccy!=='CNY';
+   let html=textBox(invest?'持仓名称':'账户名称','name',invest?'如指数基金':'如工资卡',invest?40:28);
+   if(!invest)html+=select('账户性质','type',[['asset','余额账户'],['notes','现金钱包'],['debt','信用账户']]);
+   html+=`<div class="two">${select('币种','ccy',B.currencies.map(c=>[c,ccyNames[c]+' '+c]))}${amountBox(invest?'当前总市值':form.type==='debt'?'期初待还金额':'期初余额')}</div>`;
+   if(foreign)html+=db.rates[form.ccy]?note('每 1 '+form.ccy+' 折合 '+localUnits(Market.activeFX(db,{n:'',ccy:form.ccy}))+' 元，确认前可核对折算结果。'):amountBox('每 1 '+form.ccy+' 折合人民币','fx','填写汇率');
+   return '<div class="card">'+html+'</div>'+note(invest?'用于补登记已有持仓。市值计入净资产，不从付款账户扣款。避免再次计入已有账户余额。':'余额按原币填写。信用账户输入正数表示尚未偿还，金额会从净资产中扣除。');
+ }
+ function exchange(){
+   const c=form.ccy,hasNotes=m.accounts.some(a=>a.ccy===c&&m.noteAccounts?.includes(a.n));
+   return `<div class="card"><h2>${ccyNames[c]} · ${esc(c)}</h2><p class="hint">按每 1 单位外币折合人民币填写。若原牌价按 100 单位标示，先除以 100。</p>
+   ${amountBox('现汇折算率','fx')}${hasNotes?amountBox('现钞折算率','cash'):''}
+   ${input('汇率日期','date',`type="date" max="${L.day()}" min="${esc(B.lastRateDate(db,c))}"`)}</div>`+
+   note('此币种的资产按新汇率折算。历史流水保留记账时汇率。');
+ }
+ function peer(){
+   return `<div class="card">${select('方向','dir',[['收','别人欠我'],['付','我欠别人']])}${textBox('昵称','person','对方的名字',32)}
+    ${textBox('项目','title','如合租押金',60)}${amountBox('待结金额 · 人民币','amount')}</div>`+
+    note('只登记已有债权或欠款，暂不动账户余额。已用 AA、垫付或分摊记录的项目无需另记。');
+ }
+ function order(){
+   const choices=B.wallets(db);
+   if(!choices.length)return note('请先在「资产」添加一个可以收款的人民币账户。');
+   return (form.reminder?note(esc(form.reminder),true):'')+`<div class="card">${textBox('闲鱼订单号','id','19 位数字',19)}${textBox('商品名称','title','填一个方便核对的简称',60)}
+     <div class="two">${amountBox('商品单价','unit')}${input('数量','qty','inputmode="numeric" maxlength="4"')}</div>
+     ${amountBox('买家实付总额 · 可改含运费金额','amount')}
+     ${input('下单时间（选填）','when','type="datetime-local" step="1"')}<div class="two">${select('手续费','tier',[['普通','普通 0.6%'],['无忧卖','无忧卖 1.6%']])}
+     ${select('订单状态','status',['待发货','已发货'])}</div>${form.status==='已发货'?input('发货时间（选填）','shipped','type="datetime-local" step="1"'):''}${select('预计收款账户','account',choices)}</div>`+
+     note('手续费只扣一次。发货后计入权责收入，确认到账后才增加现金。');
+ }
+ function receipt(){
+   const wallets=B.wallets(db);
+   if(!wallets.length)return note('请先添加人民币收款账户。');
+   const known=form.matched&&form.matched===form.id;
+   return '<div class="card">'+slot('交易成功',known?'匹配待收订单':'核对订单后补记')+
+     amountBox('实收金额 · 已扣手续费','received')+
+     select('收款账户 · '+form.channelHint,'account',[['','请选择收款账户'],...wallets])+
+     input('到账日期','paidOn','type="date" max="'+L.day()+'"')+
+     (form.completed?slot('成交时间',esc(form.completed.replace('T',' '))):note('没有读到成交时间，暂填今天，请核对。',true))+
+     '</div>'+note('已将「预估到手」填为实收，不再扣费。确认后只记一笔收入。')+
+     title('订单详情')+'<div class="card">'+textBox('闲鱼订单号','id','19 位数字',19)+
+     (known?slot('匹配商品',esc(form.title)):textBox('商品名称','title','填写订单简称',60))+
+     '<div class="two">'+amountBox('单价','unit')+input('数量','qty','inputmode="numeric" maxlength="4"')+'</div>'+
+     amountBox('买家实付总额','amount')+
+     (known?'':select('核对费率','tier',[['普通','普通 0.6%'],['无忧卖','无忧卖 1.6%']]))+
+     input('下单时间（选填）','when','type="datetime-local" step="1"')+
+     input('发货时间（选填）','shipped','type="datetime-local" step="1"')+'</div>';
+ }
+ function privacy(){
+   return `<div class="card"><h2>账本留在本机</h2><p>${SheetUI.enabled()?'本版支持联网。手动同步时通过 Google 授权访问指定表格，确认前只读取差异。手动检查版本时会请求 GitHub 公开发布信息，不附带账本或 Google 授权。':'本版本没有联网权限。'}账户、余额、备注和往来以加密文件保存在应用私有目录。汇率和市值需自己更新。</p></div>
+   ${title('截图与草稿')}<div class="card"><p>文字填单无需识图。你选择图片并同意后，应用才启动随包的 ML Kit 中文识别模型。识别文字用于核对交易，确认后保存账单字段。应用不保存图片副本。</p>
+   <p>外部应用分享、粘贴和 USB 配对可把草稿送进本机。配对仅在前台短时有效，不提供账本读取接口。使用其他 AI 服务之前，请自行核对要交给对方的内容。</p></div>
+   ${title('你可以控制的文件')}<div class="card"><p>加密备份和完整历史码需要密码。点击复制历史码后，加密内容会进入系统剪贴板，可能被输入法或剪贴板同步服务读取。导出的流水 JSON 是明文，保存位置与后续分享由你选择。其他应用、文档管理器与系统备份可能有独立的数据处理方式。</p>
+   <p>在设置中可清理缓存或清除本机账本。清除前请另存需要保留的备份。外部保存的文件需自行管理。${Restore.bundled()?'此安装包含一份加密旧快照。清除本机账本后，快照仍在安装包中。请勿转发私人安装包。':''}</p></div>`;
+ }
+ function render(){
+   let content=head(names[kind]);
+   if(kind==='privacy')return content+privacy();
+   if(kind==='erase')return content+note('将永久清除本应用中的当前账本、分类、持仓与往来。已导出的文件和另一个版本的数据不受影响。请先备份。',true)+check('我确认清除本机账本')+textBox('输入「清除」确认','erase','清除')+rowActions('back','localErase','确认清除');
+   return content+({new:prepare,account:financial,holding:financial,fx:exchange,order,receipt,friend:peer})[kind]()+
+     (['order','receipt'].includes(kind)&&!B.wallets(db).length?'':btn('localPreview',kind==='new'?'核对期初余额':'预览变动','primary full mt'));
+ }
+ function capture(){
+   for(const el of document.querySelectorAll('[id^="ob-"]'))form[el.id.slice(3)]=el.type==='checkbox'?el.checked:el.value.trim();
+ }
+ function change(el){
+   if(!el.id?.startsWith('ob-'))return false;
+   capture();
+   if(el.id.startsWith('ob-on'))$('#ob-b'+el.id.slice(5)).disabled=!el.checked;
+   if(['ob-type','ob-ccy','ob-status'].includes(el.id)){
+     if(el.id==='ob-ccy')form.fx='';
+     goto('localForm',false);
+   }
+   return true;
+ }
+ function build(){
+   capture();extra='';proposed=null;
+   if(snapshot!==db)throw Error('账本已变化，请返回后重试');
+   if(kind==='new'){
+     const chosen=presets.flatMap((name,i)=>form['on'+i]?[{name,b:form['b'+i]}]:[]);
+     if(form.name||form.b)chosen.push({name:form.name,b:form.b});
+     proposed=B.create(chosen);
+     extra=proposed.accounts.map(a=>slot(esc(a.n),num(a.b))).join('');
+   }else if(kind==='account'||kind==='holding'){
+     proposed=kind==='account'?B.addAccount(db,{...form,debt:form.type==='debt',notes:form.type==='notes'}):B.addPosition(db,form);
+     extra=slot(esc(form.name)+(kind==='holding'?' · 持仓':form.type==='debt'?' · 待还':''),num(+form.b||0,form.ccy));
+   }else if(kind==='fx'){
+     const {ccy,fx,date}=form,notes=$('#ob-cash')?form.cash:fx;
+     proposed=B.updateRate(db,ccy,fx,notes,date);
+     extra=slot('币种与日期',ccy+' · '+date)+slot('现汇',localUnits((db.priceFX||db.rates)[ccy])+' → '+localUnits(fx));
+     if($('#ob-cash'))extra+=slot('现钞',localUnits((db.priceCash||db.rates)[ccy])+' → '+localUnits(notes||fx));
+   }else if(kind==='friend'){
+     proposed=B.addFriend(db,form,App.id());
+     extra=slot(esc(form.person)+' · '+esc(form.title),(form.dir==='收'?'应收 ':'应付 ')+money(+form.amount));
+   }else if(kind==='receipt'){
+     const result=B.saleReceipt(db,form,App.id()),o=result.order;
+     proposed=result.data;
+     const current=m.accounts.find(x=>x.n===form.account).b;
+     const prev=m.orders.some(x=>x.id===o.id);
+     extra=slot(esc(o.title),prev?'待收 → 已到账':'补记订单并到账')+slot('订单号',esc(o.id))+
+       slot('买家实付',num(o.gross))+slot('实际到账',num(+form.received))+
+       slot('到账日期',esc(form.paidOn))+slot(esc(form.account),money(current)+' → '+money(L.round(current+(+form.received))))+
+       (result.warnings.length?note(result.warnings.map(esc).join('<br>'),true):'');
+   }else if(kind==='order'){
+     proposed=B.addOrder(db,form);
+     const o=proposed.orders[proposed.orders.length-1];
+     extra=slot(esc(o.title),esc(o.status))+slot('订单号',o.id)+(o.shipped?slot('发货时间',esc(o.shipped.replace('T',' '))):'')+slot('数量与单价',o.qty+' × '+money(o.unit))+slot('买家实付',num(o.gross))+slot(esc(o.tier)+'手续费',num(o.fee))+slot('预计到账 · '+esc(o.account),num(o.net));
+   }
+   if(proposed)goto('localReview');
+ }
+ function reviewLocal(){
+   const t=L.totals(L.replay(proposed)),delta=kind==='new'?0:L.round(t.net-L.totals(m).net);
+   return head('核对'+(kind==='new'?'期初余额':'变动'))+list(extra)+
+     title('净资产')+list((kind==='new'?'':slot('变动',signed(delta)))+slot('确认后',num(t.net)))+
+     (kind==='receipt'?note('本机新增一笔闲鱼收入。Google 表格需另行同步确认。')+
+       check('已核对实收与账户，这笔钱未计入期初余额或其他流水'):note('这次操作不计入收支流水。'))+(kind==='new'&&db?check('替换当前演示账本及演示期间的记录'):'')+
+     rowActions('back','localCommit',kind==='new'?'确认建账':kind==='receipt'?'确认到账':'确认保存');
+ }
+ function reset(){
+   clearDraft();pending=[];mode='friends';range=Period.empty();rangeOpen=false;showCategoryTotals=false;bulkSuggestions=[];term='';markDraft=null;chosen=null;edited=false;limit=50;patchOnly=false;pair='';
+ }
+ function finish(){
+   checkAck();
+   if(page!=='localReview'||!proposed||db!==snapshot)throw Error('请重新预览');
+   persist(proposed);
+   const create=kind==='new';
+   if(create){reset();App.ready()}
+   previous=create?'home':origin;
+   discard();goto(previous);toast(create?'账本已创建，可以记第一笔了':'已保存到本机');
+ }
+ function erase(){
+   checkAck();
+   if(page!=='localForm'||kind!=='erase'||$('#ob-erase').value.trim()!=='清除')throw Error('请核对清除操作并输入「清除」');
+   if(!App.eraseLedger())throw Error('未能清除，请检查本机存储');
+   db=m=null;reset();discard();App.cancelImport();goto('unlock');toast('本机账本已清除');
+ }
+ function discard(){form={};extra='';proposed=snapshot=null;kind=''}
+ function backLocal(){
+   if(page==='localReview'){proposed=null;extra='';goto('localForm');return true}
+   if(page==='localForm'){discard();goto(origin);return true}
+   return false;
+ }
+ function pricePage(){
+   const rows=(m.positions||[]).flatMap((p,i)=>{
+     const entries=(db.securities||[]).map((t,j)=>[t,j]).filter(([t])=>t.g===i);
+     if(entries.length&&!db.manualMarks?.[i])return entries.map(([t,j])=>action('part',esc(t.n),esc(t.c)+' · '+esc(Market.latest(t).at.slice(0,10))+' · '+money(Market.aum(t),p.ccy),j));
+     return [action('mark',esc(p.product),esc(db.manualMarks?.[i]?.date||p.firstDate||db.asof)+' · '+money(p.value,p.ccy),i)];
+   });
+   const currency=B.activeCurrencies(db);
+   return head('估值与汇率')+note('本机手动更新。选择一项查看原值，核对后保存。')+
+     title('持仓',btn('local-holding',ic('plus')+'登记持仓'))+
+     (rows.length?list(rows.join('')):empty('还没有登记投资持仓'))+
+     ((db.securities||[]).some(t=>t.wm&&!db.manualMarks?.[t.g])?btn('pic',ic('img')+'从持仓截图核对净值','soft full mt'):'')+
+     title('汇率','<small>每 1 单位折合人民币</small>')+
+     (currency.length?list(currency.map(c=>action('local-fx',ccyNames[c]+' · '+c,
+       esc(B.lastRateDate(db,c))+' · '+localUnits((db.priceFX||db.rates)[c])+' 元',c)).join('')):empty('添加外币账户或持仓后，可在这里调整汇率'));
+ }
+ function actLocal(a,id){
+   if(a.startsWith('local-')){begin(a.slice(6),id);return true}
+   if(a==='localPreview'){build();return true}
+   if(a==='localCommit'){finish();return true}
+   if(a==='localErase'){erase();return true}
+   return false;
+ }
+ return {onboarding,render,reviewLocal,backLocal,change,actLocal,pricePage,reset};
+})();

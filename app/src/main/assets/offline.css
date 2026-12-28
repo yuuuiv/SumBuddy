@@ -1,0 +1,18 @@
+.start{max-width:480px;margin:0 auto}
+.start .ticket{margin:16px 0}
+.start .ticketTop{padding:20px 19px 15px}
+.start .ticketTop p{line-height:1.65;font-size:15px;margin:7px 0 0}
+.start .ticketBody{padding:3px 18px 18px}
+.start .ticketBody button{display:flex;align-items:center;justify-content:center;gap:8px}
+.localFoot{display:flex;gap:10px;padding:21px 8px 3px;color:var(--muted);font-size:14px;line-height:1.7}
+.localFoot svg{flex:none;width:19px;margin-top:3px}
+.initList .spread{padding:7px 13px;border-bottom:1px solid var(--line);align-items:center;gap:6px}
+.initList .spread:last-child{border-bottom:0}
+.initList .check{padding:0;margin:0;flex:1;min-height:48px;align-items:center;font-size:16px;font-weight:600;color:var(--ink)}
+.initList input[inputmode]{width:47%;text-align:right;font-family:var(--num);font-size:17px;min-width:0;margin:0}
+.initList input:disabled{background:transparent;opacity:.5}
+.localTop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:13px}
+.localTop button{padding:4px;min-height:48px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:15px}
+.localTop svg{width:18px;height:18px}
+#view .danger{color:var(--red);background:var(--dn);border-radius:12px}
+@media(max-width:350px){.initList .spread{padding:6px 10px}.initList .check,.localTop button{font-size:14px}}

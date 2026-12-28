@@ -1,0 +1,104 @@
+'use strict';
+const Reader=(()=>{
+const L=typeof module==='undefined'?Ledger:require('./ledger.js');
+const aliases=[
+ ['兴业信用卡美元',/兴业(?:银行)?(?:信用卡|卡)?/i],['中行人民币',/中国银行(?:储蓄卡|借记卡)?|中行(?:卡|储蓄卡)?/],
+ ['工行人民币',/工商银行|工行/],['建行人民币',/建设银行|建行/],['余额宝攒着',/余额宝.{0,3}攒着/],
+ ['余额宝可用',/余额宝/],['花呗',/花呗/],['美团月付',/美团月付/],['微信零钱',/微信(?:余额|零钱)?|零钱(?!通)/],
+ ['零钱通',/零钱通/],['支付宝余额',/支付宝(?:余额)?|支付寶/],['钱包日元',/(?:日元|日币|日圆)现金/],
+ ['钱包人民币',/人民币现金|现金钱包|现金/],['上海交通卡',/上海(?:公共)?交通卡/],['ICOCA',/icoca/i],['QQ 钱包',/qq\s*钱包/i],
+ ['现金',/现金/]
+];
+function account(s,m){
+ const ns=m.accounts.map(a=>a.n).sort((a,b)=>b.length-a.length);
+ const found=ns.find(a=>a.length>1&&s.includes(a));if(found)return found;
+ const hit=aliases.find(([n,re])=>re.test(s)&&ns.includes(n));return hit?hit[0]:'';
+}
+const num='(\\d{1,9}(?:\\.\\d{1,2})?)(?![\\d.])';
+function parse(text,m,fromImage=false){
+ let s=String(text).normalize('NFKC').replace(/\r/g,'').replace(/[−﹣–—]/g,'-').replace(/(?<=\d),(?=\d{3}(?:\D|$))/g,'').trim();
+ if(!s)throw Error('请输入一句话，或选择一张账单');
+ if(fromImage){
+   s=s.replace(/余\s*[额額颌領领颧颔]\s*[宝寶]/g,'余额宝').replace(/中國/g,'中国').replace(/銀行/g,'银行').replace(/儲蓄/g,'储蓄').replace(/支付寶/g,'支付宝').replace(/付\s*款\s*方\s*式/g,'付款方式').replace(/花唄/g,'花呗').replace(/支\s*付\s*成\s*功/g,'支付成功');
+ }
+ if(s.length>22000)throw Error('内容太长，请分几次录入');
+ if(/^[\[{]/.test(s)){
+   let v;try{v=JSON.parse(s)}catch{throw Error('草稿格式不完整，请重新复制')}
+   let a=Array.isArray(v)?v:v.rows||[v];
+   if(!Array.isArray(a)||!a.length||a.length>12||!a.every(p=>p&&typeof p==='object'))throw Error('一次可导入 1 到 12 条草稿');
+   if(v.format==='zhangye.changes.v1'||a.some(p=>(p.type&&!L.types.includes(p.type))||(!p.type&&p.amount==null)||Object.values(p).some(x=>!['string','number'].includes(typeof x))))throw Error('只支持纯文本与金额组成的记账草稿，不能回导流水');
+   return a.map(x=>({date:x.date||L.day(),type:x.type||'支出',account:x.account||'',amount:x.amount??'',category:x.category||'',target:x.target||'',memo:x.memo||'',split:x.split||'',order:x.order||''}));
+ }
+ if(fromImage){
+   const block=s.replace(/\s/g,'');
+   if(/余额宝/.test(block)&&/昨日收益|收益日期/.test(block)&&/我的攒着|我的可用/.test(block)){
+     const total=block.match(/昨日收益\+?(\d{1,8}\.\d\d)(?!\d)/);
+     const date=block.match(/收益日期(\d\d)[-.月](\d\d)/);
+     const parts=['可用','攒着'].map(label=>({account:'余额宝'+label,amt:block.match(new RegExp('我的'+label+'\\+?(\\d{1,8}\\.\\d\\d)(?!\\d)'))?.[1]}));
+     if(!date||!total||parts.some(p=>!p.amt)||L.round(+parts[0].amt + +parts[1].amt)!==+total[1]||+total[1]<=0)throw Error('请核对余额宝收益明细，合计或分项未识别完整');
+     const stamp=date[1]+'-'+date[2];
+     const md=L.day(-1).slice(5)===stamp?L.day(-1):stamp;
+     return parts.filter(p=>+p.amt>0).map(p=>({date:L.day(),type:'利息',category:'理财',amount:p.amt,account:p.account,memo:'余额宝收益（收益日 '+md+'）',notice:'按通知日预填，请核对实际到账日期。收益日 '+md+'，不另记卡账单提醒。'}));
+   }
+ }
+ const warnings=[];
+ const dateMatch=s.match(/(20\d\d)[年./-](\d{1,2})[月./-](\d{1,2})日?/);
+ const date=dateMatch?dateMatch[1]+'-'+dateMatch[2].padStart(2,'0')+'-'+dateMatch[3].padStart(2,'0'):L.day(s.includes('前天')?-2:s.includes('昨天')||s.includes('昨日')?-1:0);
+ s=s.replace(/(\d)\s*\.\s*(\d\d)\b/g,'$1.$2').replace(/(\d)\s*\n\s*([.]\d\d)/g,'$1$2');
+ let plain=s.replace(/20\d\d[年./-]\d{1,2}[月./-]\d{1,2}日?/g,' ').replace(/\d\d?:\d\d(:\d\d)?/g,' ').replace(/[（(]\d{4}[)）]|尾号\s*\d{4}/g,' ').replace(/\d+月|\d+张|\d+件/g,' ');
+ const parts=plain.split(/付款方式|支付方式|扣款方式/);
+ const payment=parts.length>1?parts[1].split(/交易详情|账单分类|商品说明|支付奖励/)[0]:plain;
+ let acc=account(payment,m)||account(plain,m),target='',order='',split='';
+ let type=/闲鱼|咸鱼/.test(s)&&/到账|到帐|实收|收款/.test(s)?'闲鱼到账':/退[款回]|退货|退钱/.test(s)?'退款':/利息|收益发放|余额宝收益/.test(s)?'利息':/手续费/.test(s)&&!/支付成功/.test(s)?'手续费':/还我|还给我|归还给我/.test(s)?'往来收款':/我还给|我还了|我还(?!款)/.test(s)?'往来付款':/还款/.test(s)?'还款':/转到|转至|转给自己|转入.*(?:银行|余额宝|定存)/.test(s)?'转账':/收到|到账|已收款|收入|转给我|收款成功|转账给你|存入/.test(s)?'收入':'支出';
+ if(/交易关闭|支付失败|已取消|未付款|待支付|待解冻|退款中|待到账|处理中|已撤销/.test(s))throw Error('检测到关闭、待处理或失败的交易。请改用单笔成功凭证');
+ if(/搜索交易记录|全部账单.*支出.*收入|月账单|共\s*\d+\s*笔/s.test(s)&&!/(自动扣款成功|支付成功|交易成功)/.test(s))throw Error('检测到账单列表，请选择单笔交易的详情截图');
+ if(type==='转账'||type==='还款'){
+   const pair=plain.split(/转到|转至|转给自己|转入|还款/);acc=account(pair[0],m);target=account(pair[1]||'',m);
+ }
+ const matches=[...plain.matchAll(new RegExp('(?:^|[，,。;、和\\s])([\\u4e00-\\u9fffA-Za-z0-9_]{1,12}?)(?:要给我|该给我|给我|应付|分摊|承担|出|=)\\s*[¥￥]?'+num,'g'))].filter(a=>!['我','爸','爸爸','我爸','父亲','妈妈','我妈','支','转','微信支','花呗支'].includes(a[1])&&!a[1].endsWith('支'));
+ let candidates=matches.filter(x=>!x[1].includes('转')&&!x[1].includes('收')&&!x[1].includes('支付'));
+ if(candidates.length&&(/我付|我垫|我出|分摊|剩下|实付|一共|总[计共]/.test(s)||candidates.length>1)&&!fromImage){
+   type='指定分摊';split=candidates.map(a=>a[1]+'='+a[2]).join('、');
+ }else if(/AA|平摊|均分|垫付/i.test(s)&&!fromImage){
+   type=s.includes('垫付')?'垫付':'AA';
+   let names=s.match(/(?:和|跟|帮|给)\s*([\u4e00-\u9fffA-Za-z0-9_、,，和 ]{1,60}?)\s*(?:一起|平摊|均分|AA|垫付)/i)||s.match(/(?:AA|均分|平摊|垫付)[:\s]*([A-Za-z\u4e00-\u9fff_、,，和 ]+)/i);
+   if(names)split=names[1].replace(/[和,，]/g,'、').replace(/、+$/,'').trim();
+ }
+ let memo=L.name(s).slice(0,120);
+ const merchant=plain.split(/\n/).map(x=>x.trim()).find(l=>l.length>=2&&l.length<32&&/店$|商行|有限公司|超市|商户名称/.test(l));
+ if(fromImage)memo=merchant||plain.match(/(?:商品说明|收款方|商户全称|交易对方)[:\s]*([^\n]{1,42})/)?.[1]||'';
+ const priority=[new RegExp('(?:^|\\n|\\s)[+-]\\s*[¥￥$]?\\s*'+num,'m'),new RegExp('(?:实付(?:金额)?|实际付款|实际支付|交易金额|扣款金额|实收|付款金额|支付金额|到账金额|我付了?|支出|消费了?|花了?|收到|还我|还给我|转出|总共|一共|收入|花费|付了?|还款)\\s*[:为]?\\s*[¥￥$]?\\s*'+num),new RegExp('[¥￥$]\\s*'+num),new RegExp(num+'\\s*(?:元|块|美元|美金|日元|港币|人民币|韩元|USD|CNY|JPY|KRW|HKD)','i'),/(\d{1,8}\.\d\d)(?!\d)/,/(?:^|[^\d])(\d{1,7})(?!\d)/];
+ let value='';for(const re of (fromImage?priority.slice(0,5):priority)){const a=plain.match(re);if(a){value=a[1];break}}
+ if(!fromImage&&/[\r\n]/.test(s))throw Error('请逐笔说明，或粘贴包含 rows 的多笔草稿');
+ if(!fromImage&&/[，,。；;]\s*(?:我用|再用|用)?(?:微信|支付宝|花呗|兴业|中行|中国银行|余额宝).{0,10}(?:支出|付了|消费|收到|收入|花了)/.test(s))throw Error('检测到多笔交易，请分开输入或在核对页加一笔');
+ const row=()=>({date,account:acc,amount:value,type,target,split,memo,order});
+ if(/组合支付|组合付款/.test(s)||(/余额宝/.test(payment)&&/(?:中[国]?银行|储蓄卡|花呗)/.test(payment))){
+   const pairs=[...payment.matchAll(/(余额宝(?:可用|攒着)?|中国银行(?:储蓄卡|借记卡)?|中行|花呗|支付宝余额|微信零钱|工商银行)(?:\s*\(\s*\d{4}\s*\))?[^\d]{0,6}(\d{1,8}\.\d{2})/g)];
+   if(pairs.length>=2&&L.round(pairs.reduce((n,x)=>n+Number(x[2]),0))===Number(value)){
+      return pairs.map(a=>({...row(),amount:a[2],account:account(a[1],m),memo:(merchant||'组合支付')+' · 实付合计 '+value,notice:'组合支付已按扣款拆分，请核对每个账户'}));
+   } else throw Error('组合支付的分项与总额未核平，请按每个扣款账户逐笔填写');
+ }
+ if(type==='闲鱼到账'){
+   const ids=plain.match(/\d{6,19}/g)||[];
+   const byId=m.orders.filter(o=>ids.some(p=>o.id.endsWith(p)));
+   const opts=byId.length?byId:m.orders.filter(o=>plain.includes(o.title)||o.net===+value||o.gross===+value);
+   if(opts.length===1){const o=opts[0];order=o.id;acc=/微信/.test(s)?'微信零钱':o.account;value=/(实收|实际到账)/.test(s)&&+value>0&&!ids.includes(value)?value:o.net;memo=o.title}
+   else {value='';warnings.push('请核对订单，净额会随选择填入')}
+ }else if(type.startsWith('往来')){
+   const fs=m.friends.filter(x=>s.includes(x.person)&&(x.remain>0)===(type==='往来收款'));
+   const one=fs.filter(x=>s.includes(x.title)||Math.abs(x.remain)===+value);
+   const f=one.length===1?one[0]:fs.length===1?fs[0]:null;
+   if(f){target=f.id;value=value||Math.abs(f.remain)}
+   else {warnings.push('请选具体的往来项目')}
+ }
+ if(fromImage&&!/成功|已到账|已入账|已收款|完成/.test(s))warnings.push('未识别到付款成功提示，请核对凭证');
+ if(/(?<![\d.])\d+(\.\d+)?\s*[+\-*/]\s*\d+/.test(plain)&&!fromImage){value='';warnings.push('检测到算式，请填写实际结算额')}
+ const currency=/美元|美金|USD/i.test(s)?'USD':/日元|日币|JPY/i.test(s)?'JPY':/港币|港元|HKD/i.test(s)?'HKD':/韩元|KRW/i.test(s)?'KRW':'';
+ if(currency&&acc&&m.accounts.find(a=>a.n===acc)?.ccy!==currency){acc='';warnings.push('币种与账户不一致，请选择实际扣款账户')}
+ if(type==='指定分摊'&&memo.length>40)memo='指定分摊 · '+date.slice(5);
+ return [{...row(),notice:warnings.join('。')}];
+}
+return {parse,account};
+})();
+if(typeof module!=='undefined')module.exports=Reader;
+

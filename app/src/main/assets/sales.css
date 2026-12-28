@@ -1,0 +1,27 @@
+.xyRow{margin-top:12px}
+.xyRow p{margin:4px 0;font-weight:600}
+.xyRow .num{font-size:19px}
+.xyTools,.xyTabs{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:10px}
+.xyTabs{margin-bottom:8px;gap:2px}
+.xyTabs button,.xyTools button{font-size:14px;min-height:42px;padding:6px 9px}
+.xyTabs button{flex:1;padding:6px 1px;white-space:nowrap}
+.xyTools .link{padding-inline:0;margin-right:auto}
+.xyHome{display:flex;gap:10px;margin-top:10px}
+.xyHome button{flex:1;min-width:0}
+.syncLine{padding:12px 0;overflow-wrap:anywhere;line-height:1.65;font-size:14px;border-bottom:1px solid var(--line)}
+.syncLine:first-child{padding-top:0}
+.syncLine:last-child{border:0;padding-bottom:0}
+@media(max-width:360px){.xyTabs button,.xyTools button,.xyHome button{font-size:13px}.xyTools button{padding:5px}.xyTools{gap:4px}}
+
+.xyRow+.xyRow{margin-top:10px}
+#xyRows,.card .total+.two{margin-top:12px}
+.xyRow .xyTools{border-top:1px solid var(--line);padding-top:10px}
+
+html{scroll-behavior:auto}
+#view{overflow-anchor:none}
+#nav button:active,#nav button:active svg{transform:none}
+#disk,#cache{display:inline-block;min-width:6em;text-align:right;font-variant-numeric:tabular-nums}
+
+.picker.basisBar{display:flex;gap:3px;padding:4px;background:var(--tint);border-radius:15px;margin:10px 0 14px}
+.picker.basisBar button{min-height:41px;min-width:0;flex:1;line-height:1.4;padding:5px 3px;font-size:14px;border-radius:12px}
+.picker.basisBar button:not(.selected){background:transparent;color:var(--muted)}

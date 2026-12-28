@@ -1,0 +1,109 @@
+'use strict';
+const SheetUI=(()=>{
+ let editing=false;
+ const linked=()=>typeof SheetPort.linked!=='function'||SheetPort.linked();
+ let origin='home',preview=null,snapshot=null,error='',busy='',result='',ticket='';
+ const enabled=()=>typeof SheetPort!=='undefined'&&!!SheetPort;
+ const lines=arr=>'<div class="card">'+arr.map(s=>'<p class="syncLine">'+esc(s)+'</p>').join('')+'</div>';
+ const group=(name,items)=>items.length?title(name+' · '+items.length)+lines(items):'';
+ function panel(){
+   const top=head('同步 Google 表格','','sheetBack');
+   if(!db.sheet14||db.demo)return top+note('请先导入包含同步配置的本机备份，或选择个人快照文件并输入原首次导入码。请核对预览后再确认。')+btn('codeEntry','导入个人更新','primary full mt');
+   if(busy)return top+note(busy);
+   if(!linked()||editing)return top+title('绑定个人表格')+
+     note('本机账本已保留。首次使用公开版时，请粘贴原账本的 Google 表格链接。链接加密保存在这台设备上，今后点同步即可。')+
+     '<div class="card"><label>Google 表格链接或文件 ID<input type="text" inputmode="url" placeholder="https://docs.google.com/spreadsheets/d/…" id="bookLink" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="2048"></label></div>'+
+     btn('saveLink','保存链接并读取差异','primary full mt')+note('只支持原有账本模板。读取差异不会写表。');
+   const binding=typeof SheetPort.linkHint==='function'?'<p class="hint">当前表格尾号 '+esc(SheetPort.linkHint())+'　'+btn('editLink','更换表格')+'</p>':'';
+   const info=binding+note('Google 个人授权仅限创建项目的账号。首次授权后，通常无需再次选择。支持人民币收支、转账还款、闲鱼订单、权责往来和分次结算。发货时间、外币、分摊、持仓、分类设置和订阅设置留在本机。')+
+     '<details class="how"><summary>Google 授权与数据范围</summary>首次读取会请求 Google 表格读写权限，授权范围涵盖此账号的表格。SumBuddy 仅访问你绑定的表格。读取流水、往来、订单及账户资料后在本机比对，只有你确认的改动才会写入。首次读取成功后，SumBuddy 会在此设备加密记住选定的账号。截图、导入码和备份不会上传。应用不保存登录令牌。重新选择会放弃当前预览。'+btn('sheetChoose','重新选择 Google 账号','soft full mt')+'</details>';
+   const retry=btn('sheetRead',ic('down')+(error||result||preview?'重新读取差异':'授权并读取差异'),'soft full mt');
+   if(!preview)return top+(result?note(esc(result)):'')+(error?note(esc(error),true)+btn('sheetChoose','重新选择 Google 账号','soft full mt'):'')+info+retry;
+   const {up,down,conflicts,skips}=preview;
+   let delta='';
+   if(!conflicts.length&&down.length){
+     const after=L.replay(preview.data),total=L.totals(after),prior=L.totals(m);
+     const balances=after.accounts.flatMap(x=>{
+        const old=m.accounts.find(a=>a.n===x.n);
+        return !old||x.b===old.b?[]:[slot(esc(x.n),money(old.b)+' → '+money(x.b))];
+     });
+     delta=title('确认后的手机账本')+list(balances.join('')+
+       slot('净资产变化',signed(L.round(total.net-prior.net)))+
+       slot('朋友应收',num(total.due))+slot('朋友应付',num(total.owed))+
+       slot('闲鱼待收',num(total.orders)));
+   }
+   let amountSummary='';
+   if(!conflicts.length&&up.length){
+     const bill=preview.impact;
+     amountSummary=title('预计表格变动')+list(bill.balances.map(item=>slot(esc(item.name),
+        item.next===null?signed(item.delta):money(item.prev)+' → '+money(item.next))).join('')+
+        slot('净资产变化',signed(bill.net))+
+        (bill.receivable?slot('应收变化',signed(bill.receivable)):'')+
+        (bill.payable?slot('应付变化',signed(bill.payable)):'')+slot('闲鱼待收变化',signed(bill.due)));
+   }
+   const ok=!conflicts.length,changed=up.length||down.length;
+   const save=ok&&changed?rowActions('sheetBack','sheetConfirm',up.length?'确认同步到表格':'确认补入手机'):'';
+   return top+'<div class="card two"><div><small>手机 → 表格</small><h2>'+up.length+' 项</h2></div><div><small>表格 → 手机</small><h2>'+down.length+' 项</h2></div></div>'+
+      (ok?(changed?note('尚未写入。请核对金额和方向，确认后一次提交。预览保留 10 分钟。'):note(skips.length?'可同步的记录已一致，另有以下项目待处理。':'本次核对的流水、往来与闲鱼订单已一致。')):note('发现冲突，未写入。请核对后重新读取。',true))+
+      group('需要核实',conflicts)+group('将写入 Google 表格',up)+(ok&&preview.ops.some(x=>x.kind==='friend'||x.type?.startsWith('往来'))?note('应收应付登记到「朋友往来」。结算写入「收支流水」并冲减待结金额，不重复计入收支。'):'')+(ok&&preview.ops.some(x=>x.kind==='tx'&&x.id.startsWith('XY-'))?note('每笔闲鱼到账会同时更新订单和收入流水，收款只算一次。'):'')+amountSummary+group('将补入手机',down)+delta+group('仅保留在本机',skips)+
+      (ok&&preview.remaining.length&&preview.ops.some(x=>x.kind==='friend'||x.projectId)?title('提交后待结')+
+       list(preview.remaining.filter(([k])=>preview.ops.some(x=>x.key===k||x.target===k)).map(([k,n])=>slot(esc(k.slice(2).split('｜').join(' · ')),n?(n>0?'应收 ':'应付 ')+money(Math.abs(n)):'已结清')).join('')):'')+
+      save+retry+info;
+ }
+ function act(k){
+   if(k==='sheet'){
+     if(db.demo||!enabled())throw Error('仅个人版的真实账本支持同步');
+     editing=false;origin=page;toast('');preview=snapshot=null;error=busy=result=ticket='';goto('sheet');
+     if(db.sheet14&&linked())return act('sheetRead');
+     return true;
+   }
+   if(k==='editLink'&&page==='sheet'&&!busy){
+     SheetPort.dismiss();preview=snapshot=null;ticket='';editing=true;goto('sheet');return true;
+   }
+   if(k==='saveLink'&&page==='sheet'&&!busy){
+     if(!SheetPort.bindLink($('#bookLink').value))throw Error('无法保存链接。请粘贴原始 Google 表格网址或文件 ID');
+     editing=false;return act('sheetRead');
+   }
+   if(k==='sheetBack'){back();return true}
+   if(k!=='sheetRead'&&k!=='sheetConfirm'&&k!=='sheetChoose')return false;
+   if(!enabled()||!db.sheet14||db.demo||page!=='sheet'||busy)return true;
+   if(k==='sheetRead'||k==='sheetChoose'){
+     snapshot=db;error=result=ticket='';preview=null;busy='正在读取差异，尚未写入。首次使用请选择创建项目的 Google 账号并授权。';
+     working=true;goto('sheet');if(k==='sheetChoose')SheetPort.choose();else SheetPort.read();
+   }else{
+     if(!ticket||!preview||JSON.stringify(preview.ops)!==preview.frozen||preview.conflicts.length||db!==snapshot)throw Error('预览已变化，请重新核对');
+     const ref=ticket;ticket='';working=true;busy='正在复查表格并核验结果，请稍候…';goto('sheet');SheetPort.confirm(ref);
+   }
+   return true;
+ }
+ function back(){
+   if(page!=='sheet')return false;
+   if(!busy){ticket='';SheetPort.dismiss();preview=snapshot=null;goto(origin)}
+   return true;
+ }
+ function receive(k,s){
+   if(!['sheetError','sheetRows','sheetDone'].includes(k))return false;
+   busy='';working=false;
+   if(page!=='sheet')return true;
+   try{
+     if(k==='sheetError')throw Error(s);
+     if(db!==snapshot)throw Error('本机账本已变动，请重新读取');
+     if(k==='sheetRows'){
+       preview=Reconcile.plan(db,JSON.parse(s));
+       if(!preview.conflicts.length&&(preview.up.length||preview.down.length)){
+         preview.frozen=JSON.stringify(preview.ops);
+         ticket=SheetPort.stage(preview.frozen);
+         if(!ticket)throw Error('无法锁定本次预览，请重新读取差异。');
+       }else SheetPort.dismiss();
+     }
+     else{
+       const next=Reconcile.finish(preview,JSON.parse(s));
+       persist(next);
+       result='已回读核对。表格更新 '+preview.up.length+' 项，手机补入 '+preview.down.length+' 项。'+(preview.skips.length?'另有 '+preview.skips.length+' 项未同步。':'');
+       preview=snapshot=null;
+     }
+   }catch(e){ticket='';SheetPort.dismiss();error=e.message+(k==='sheetDone'?' 请重新读取差异，不要重复登记。':'');preview=null}
+   goto('sheet');return true;
+ }
+ return {enabled,panel,act,back,receive};
+})();

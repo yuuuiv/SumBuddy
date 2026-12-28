@@ -1,0 +1,20 @@
+body{overflow-x:hidden}
+.restorePair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.start .restorePair button{padding-inline:5px;gap:6px;min-height:48px;font-size:15px}
+.restorePair svg{width:17px;height:17px;flex-shrink:0}
+.restoreBox textarea{resize:none;line-height:1.5;overflow-wrap:anywhere;min-height:96px}
+.restoreBox .hint{line-height:1.65;margin-block:6px 14px}
+nav .selected b{position:relative;isolation:isolate}
+nav .selected b.moving{background:transparent}
+.navCursor{position:absolute;left:0;right:0;top:0;bottom:0;border-radius:inherit;z-index:-1;background:var(--tint);pointer-events:none}
+.ticket progress{transform-origin:left center}
+@media(max-width:345px){.restorePair{gap:6px}.start .restorePair button{gap:4px;padding:7px 2px;font-size:14px}}
+@media(prefers-reduced-motion:no-preference){
+ button{transition:transform .16s cubic-bezier(.2,.7,.2,1),background-color .18s}
+ button:active{transform:scale(.96);transition-duration:.065s}
+ button.item:active,button.action:active{transform:scale(.985);background:var(--tint)}
+ input,textarea,select{transition:border-color .17s,box-shadow .17s}
+ details[open]>*:not(summary){animation:disclose .24s cubic-bezier(.16,.82,.28,1)}
+}
+@keyframes disclose{from{opacity:.1;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}button:active{transform:none}}

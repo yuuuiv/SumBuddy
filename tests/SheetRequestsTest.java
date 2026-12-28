@@ -1,0 +1,51 @@
+package app.zhangye.local;
+import org.json.*;
+
+public final class SheetRequestsTest {
+    static final String id="1000000000000000001";
+    static final int TX=10,XY=11;
+    static JSONObject fixture(boolean occupied,boolean note,boolean locked,boolean newRow)throws Exception{
+        JSONArray cells=new JSONArray();
+        for(int i=0;i<15;i++){
+            JSONObject cell=new JSONObject();
+            if(i>=7)cell.put("userEnteredValue",new JSONObject().put("formulaValue","=IF(1=1,\"\",1)"));
+            if(occupied&&i==0)cell.put("userEnteredValue",new JSONObject().put("formulaValue","=\"\""));
+            if(note&&i==2)cell.put("note","reserved");
+            cells.put(cell);
+        }
+        JSONObject tx=new JSONObject().put("properties",new JSONObject().put("sheetId",TX).put("title","收支流水"))
+          .put("data",new JSONArray().put(new JSONObject().put("startRow",38).put("rowData",new JSONArray().put(new JSONObject().put("values",cells)))));
+        if(locked)tx.put("protectedRanges",new JSONArray().put(new JSONObject().put("range",new JSONObject().put("sheetId",TX))));
+        JSONArray order=new JSONArray();
+        for(int i=0;i<14;i++){
+            JSONObject x=new JSONObject();
+            if(i==0||i==13)x.put("userEnteredValue",new JSONObject().put("stringValue",i==0?"已发货":id));
+            order.put(x);
+        }
+        JSONObject block=new JSONObject().put("startRow",42);
+        if(!newRow)block.put("rowData",new JSONArray().put(new JSONObject().put("values",order)));
+        JSONObject xy=new JSONObject().put("properties",new JSONObject().put("sheetId",XY).put("title","闲鱼待收货款")).put("data",new JSONArray().put(block));
+        return new JSONObject().put("sheets",new JSONArray().put(tx).put(xy));
+    }
+    static void refused(JSONArray a,JSONObject f)throws Exception{
+        try{SheetRequests.prepare(q->f,a);throw new AssertionError("should have refused");}
+        catch(SheetRequests.Invalid expected){}
+    }
+    public static void main(String[] args)throws Exception{
+        JSONObject t=new JSONObject().put("kind","tx").put("row",39).put("id","XY-"+id).put("amount",19.88).put("date",46384)
+             .put("account","电子钱包").put("type","收入").put("target","").put("memo","=should remain literal");
+        JSONObject o=new JSONObject().put("kind","change").put("id",id).put("row",43).put("status","已到账").put("received",19.88)
+             .put("account","电子钱包").put("paidOn",46384).put("was","已发货");
+        JSONArray ops=new JSONArray().put(t).put(o);
+        JSONArray writes=SheetRequests.prepare(q->fixture(false,false,false,false),ops);
+        if(writes.length()!=5||!writes.toString().contains("\"stringValue\":\"=should remain literal\""))throw new AssertionError();
+        for(boolean[] problem:new boolean[][]{{true,false,false},{false,true,false},{false,false,true}})
+            refused(ops,fixture(problem[0],problem[1],problem[2],false));
+        o.put("received",20);refused(ops,fixture(false,false,false,false));o.put("received",19.88);
+        o.put("kind","new").put("title","服务").put("gross",20).put("qty",1).put("tier","普通").put("unit",20).put("ordered",46383);
+        writes=SheetRequests.prepare(q->fixture(false,false,false,true),ops);
+        if(writes.length()!=14||!writes.toString().contains("PASTE_FORMULA")||!writes.toString().contains("\"stringValue\":\""+id+"\""))throw new AssertionError(writes.length());
+        refused(ops,fixture(false,false,false,false));
+        System.out.println("PASS: native Sheets request builder, order/receipt pairing, exact IDs, text values, template, occupied, formula, notes and protected range guards");
+    }
+}

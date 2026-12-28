@@ -1,0 +1,37 @@
+.subHome{display:flex;align-items:center;gap:8px;text-align:left;width:100%;margin-top:8px;padding:10px 13px}
+.subHome strong,.subHome small{display:block}
+.subHome strong{font-size:15px;font-weight:600}
+.subHome small{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.subHome svg,.subRow svg{flex:none;width:16px;color:var(--muted)}
+.subWhen{font-size:13px;color:var(--blue);font-variant-numeric:tabular-nums}
+.due{color:var(--red)}
+.subRange.picker,.subTabs.picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:4px 0 10px}
+.subRange.picker button,.subTabs.picker button{padding:5px 2px;font-size:13px;line-height:1.3}
+.subForecast .spread strong{font-size:14px}
+.subSum{display:flex;gap:2px 18px;flex-wrap:wrap;font-size:20px;color:var(--blue);margin-top:5px;overflow-wrap:anywhere}
+.subForecast summary{font-size:14px;line-height:48px;color:var(--blue);cursor:pointer}
+.subForecast .hint{margin:5px 0 0}
+.subRow{border-bottom:1px solid var(--line)}
+.subRow:last-child,.subRow .item{border:0}
+.subRow .item{gap:7px}
+.subRow .hint{margin:0 0 12px}
+.subEnd{text-align:right;max-width:48%;overflow-wrap:anywhere}
+.subRow .subEnd b{font-size:15px}
+.subPay{display:flex;align-items:center;gap:6px;margin:0 0 10px}
+.subPay button{font-size:13px;padding:7px 15px;min-height:46px}
+.subForm label:first-child,.patchRows label:first-child{margin-top:0}
+.subForm .two label{margin-top:12px}
+.subForm textarea{font-size:14px}
+.patchRows .fund{display:block}
+@media(max-width:350px){.subForecast .spread{flex-wrap:wrap;gap:1px}.subRow .subEnd b{font-size:14px}.subWhen{font-size:12px}.subTabs.picker button,.subRange.picker button{font-size:12px}}
+
+.subBasis summary{font-size:13px;line-height:48px;color:var(--blue);cursor:pointer}
+.subBasis{margin:-6px 0 0}
+.subTry{border-top:1px solid var(--line);margin-top:4px}
+.subTry .hint{margin-top:0}
+.savePick.check{padding:10px 0;margin:0;border-bottom:1px solid var(--line);font-size:14px}
+.savePick small{font-size:12px;color:var(--muted);display:block;margin-top:3px}
+.savePick b{font-weight:600;max-width:44%;text-align:right}
+.saveResult{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 12px;align-items:start;margin:12px 0 9px;font-size:14px}
+.saveResult b{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 12px;text-align:right;overflow-wrap:anywhere}
+.saveAmount{color:var(--blue)}

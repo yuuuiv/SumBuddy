@@ -1,0 +1,82 @@
+:root{--num:"Segoe UI","Roboto","Arial",sans-serif;--sheet:white;--cta:#fff;--cardTone:var(--blue);--cardInk:white;--secondary:#eff5ff;--muted:#4f6179;--up:#e3f4ed;--dn:#fff0e9;--field:#f6f8fc;font-family:"Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;font-synthesis:none;-webkit-font-smoothing:antialiased}
+:root[data-tone=a]{--ink:#142f2c;--muted:#536762;--line:#d8e5df;--paper:#eff5f1;--blue:#116456;--tint:#dbefe6;--green:#006b4d;--red:#b2442f;--field:#f5f9f6;--secondary:#e2f7ef}
+:root[data-tone=b]{--ink:#152749;--blue:#294ab3;--paper:#f0f4fc;--tint:#e3ebff;--secondary:#eaf0ff}
+:root[data-tone=c]{color-scheme:dark;--sheet:#202934;--ink:#f3f3ec;--muted:#b4bfca;--line:#364351;--paper:#141b23;--blue:#ffc88e;--tint:#443932;--green:#78dbc0;--red:#ffa58f;--secondary:#ffdbb8;--cardTone:#343d4b;--cardInk:#ffce9b;--cta:#24242c;--up:#183d38;--dn:#483334;--field:#2a3441}
+
+nav,.card,.list,.summary,.capture,.ticketBody{background:var(--sheet);border-color:var(--line)}
+.ticket{background:var(--cardTone);color:var(--cardInk);box-shadow:none;border-radius:16px}
+.ticketTop p,.ticketTop small,.blot .entry::placeholder{color:var(--secondary)}.ticketTop h2{letter-spacing:.5px}.blot small{font-family:var(--num);font-size:14px;font-weight:500}
+.tear{background:linear-gradient(to bottom,var(--cardTone) 49%,var(--sheet) 50%)}.ticketBody{border-radius:0}
+.brand svg,.primary,.picker button.selected{color:var(--cta);background:var(--blue)}
+.picker button, .pill,.icon{color:var(--blue);background:var(--tint);font-family:inherit}
+.icon.out{color:var(--red);background:var(--dn)}.icon.in{color:var(--green);background:var(--up)}
+nav button{color:var(--muted)}.item,.slot,.dateLine{border-color:var(--line)}
+.item strong{font-size:15px;line-height:1.5;font-weight:550}
+.item small,.pill{font-size:12px}.item .money{font:600 16px var(--num);letter-spacing:0;font-variant-numeric:tabular-nums}
+.item .money small{font-family:"Microsoft YaHei",sans-serif}
+main header{margin-bottom:8px}.ticket .entry{font-size:16px}.blot .entry{margin-top:11px}
+.ticket .entry::placeholder{font-weight:400}.blot{position:relative}.blot:before,.blot:after{content:"";position:absolute;bottom:58px;left:-6px;width:12px;height:12px;background:var(--paper);border-radius:50%;pointer-events:none}.blot:after{left:auto;right:-6px}
+.note{color:var(--ink);background:var(--tint)}.warn,.danger{color:var(--red);background:var(--dn)}
+h2,header h1{letter-spacing:0}.capture{padding:8px 10px}.capture .primary{flex:1.3}
+.negative{color:var(--red)}.tight{font-size:12px}.item small{margin-top:3px}
+.bigbtn .num{font-variant-numeric:tabular-nums;letter-spacing:0}.bigbtn strong{font-size:22px}
+.bigbtn{padding:11px 16px}.bigbtn span:nth-child(2){padding-left:14px;border-left:1px solid var(--line)}
+.list,.card,.summary{border-radius:13px}
+input,textarea,select,.calendar .dateText,.calendar input[type=date]{background:var(--field);color:var(--ink);border-color:var(--line)}.calendar input[type=date]{color:transparent}
+input:focus,select:focus,textarea:focus{border-color:var(--blue);box-shadow:0 0 0 2px var(--tint)}
+::placeholder{color:var(--muted);opacity:1}
+.num,.figures b,.dates,.item,.day,.dateLine,small{font-variant-numeric:tabular-nums}
+[data-tone=c] .ticket .entry{color:white}
+@media(max-width:365px){.bigbtn{padding:10px}.bigbtn strong{font-size:18px}.bigbtn span:nth-child(2){padding-left:9px}.item .money{font-size:14px}}
+/* Compact, tactile controls share the three palettes with the transaction list. */
+.appearance{padding:12px 12px 0}
+.tonePicker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.themeChoice{display:flex;flex-direction:column;min-width:0;width:100%;border:1px solid var(--line);border-radius:10px;padding:5px 5px 8px;font-size:13px;font-weight:500}
+.themeChoice[aria-pressed=true]{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue);color:var(--blue)}
+.themeChoice span:last-child{display:flex;align-items:center;gap:2px}.themeChoice svg{width:15px;height:15px}
+.themeDemo{height:47px;width:100%;border-radius:6px;display:grid;gap:4px;grid-template-columns:1fr 34%;padding:6px 7px;background:var(--sample);grid-template-rows:1fr 9px}
+.demo-b{--sample:#e6ecf9;--strong:#294ab3;--button:#294ab3}
+.demo-a{--sample:#dfefe7;--strong:#116456;--button:#116456}
+.demo-c{--sample:#141b23;--strong:#343d4b;--button:#ffc88e}
+.themeDemo i,.themeDemo b,.themeDemo em{border-radius:3px;background:var(--button)}
+.themeDemo i{grid-column:1/-1;background:var(--strong);padding:7px 6px}
+.themeDemo i:before{display:block;content:"";width:48%;height:4px;border-radius:2px;background:#fff;opacity:.87}
+.themeDemo b{opacity:.2;align-self:center;height:4px;width:76%}
+.autoTone{min-height:67px;font-size:15px;width:100%;text-align:left;display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:11px;padding:9px 2px}
+.autoTone small,.catCheck small,.chartRows small{display:block}
+.autoTone i{border-radius:14px;background:var(--muted);width:46px;height:26px;display:flex;align-items:center;padding:3px;flex-shrink:0}
+.autoTone i:after{content:"";width:20px;height:20px;background:var(--sheet);border-radius:50%}
+.autoTone[aria-checked=true] i{background:var(--blue);justify-content:flex-end}
+.ticket progress{display:block;appearance:none;-webkit-appearance:none;width:100%;height:9px;border:none;margin:15px 0 10px;overflow:hidden;border-radius:3px;background:transparent}
+.ticket progress::-webkit-progress-bar{background:rgba(255,255,255,.32)}
+.ticket progress::-webkit-progress-value{background:var(--cardInk);border-right:3px solid var(--cardTone)}
+.ticket progress[value="100"]::-webkit-progress-value{border-right:0}
+.byCategory{border-top:1px solid var(--line);margin-top:4px}.expandCats{color:var(--ink);width:100%;font-size:14px;justify-content:space-between;min-height:48px}
+.expandCats span{color:var(--blue);font-size:13px;display:flex;align-items:center;gap:4px}
+.expandCats svg{width:15px;height:15px;transform:rotate(90deg)}.expandCats[aria-expanded=true] svg{transform:rotate(-90deg)}
+.summary:has(.expandCats[aria-expanded=false]){padding-bottom:2px}
+.chartRows>*{width:100%;display:grid;grid-template-columns:28% 1fr 1fr;gap:5px;align-items:center;text-align:right}
+.chartRows button{padding:6px 0;border-top:1px solid var(--line);color:var(--ink);font-variant-numeric:tabular-nums;font-size:14px;overflow-wrap:anywhere}
+.chartRows>* :first-child{text-align:left}.chartRows b{font-family:var(--num);font-weight:600}
+.chartRows button span{color:var(--blue);font-weight:500}
+.chartRows small{font-size:12px}.chartRows+small{display:block;margin:6px 0}
+.catField{display:flex;gap:9px;align-items:flex-end}.catField label{flex:1;min-width:0}.catField button{min-height:48px;font-size:14px}
+.catField button svg{width:17px;height:17px}.suggested{color:var(--blue);font-weight:600;margin-left:9px;font-size:12px}
+.catCheck{margin:0;padding:11px 0;border-bottom:1px solid var(--line);font-weight:400;font-size:14px}
+.catCheck b{font-size:13px;color:var(--blue);overflow-wrap:anywhere;max-width:35%}
+.labelCloud{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px 7px;font-size:14px;text-align:center}
+.item .flex small,.item .flex strong{overflow-wrap:anywhere}
+.bigbtn>.flex{flex:1 1 auto}.bigbtn>.flex+span{flex-shrink:1;min-width:0}.bigbtn .num{overflow-wrap:anywhere}
+.bigbtn .flex .num{font-size:clamp(16px,5.1vw,22px)}
+.bigbtn svg{flex:none}.item .money{max-width:56%;white-space:normal;overflow-wrap:anywhere}
+.total,.slot>b,.card h2,.card h3{overflow-wrap:anywhere}
+.dates .selected,.picker .selected{font-weight:650}
+.slot b .num{white-space:normal}.slot b .num,.num,.money{font-variant-numeric:tabular-nums}
+[data-tone=c] .ticket .entry::placeholder{color:var(--secondary)}
+[data-tone=c] .note:not(.warn){color:#ffe1ba}
+[data-tone=c] .ticketTop button{color:var(--cardInk)}
+[data-tone=c] .calendar input{color-scheme:dark}
+[data-tone=c] #toast{background:#f4ede6;color:#202934}
+.item:focus-visible,.expandCats:focus-visible,nav button:focus-visible,.chartRows button:focus-visible{outline-offset:-3px}
+@media(max-width:365px){.appearance{padding:9px 9px 0}.themeChoice{font-size:12px}.themeChoice svg{width:12px;height:12px}.tonePicker{gap:6px}.chartRows button{font-size:13px}.catField button{padding:8px}.bigbtn .flex .num{font-size:16px}.bigbtn span:nth-child(2){font-size:13px}}
+

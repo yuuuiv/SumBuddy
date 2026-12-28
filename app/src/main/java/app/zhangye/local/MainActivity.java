@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
     }
     private static final int PICK=4,WRITE=5,IMPORT=6;
     private static final String BASE="https://appassets.androidplatform.net/";
+    private static final Set<String> WEB_ASSETS=new HashSet<>(Arrays.asList(BuildConfig.WEB_ASSETS.split(",")));
     private final ExecutorService bg=Executors.newSingleThreadExecutor();
     private final ExecutorService prices=Executors.newSingleThreadExecutor();
     private final java.util.concurrent.atomic.AtomicBoolean querying=new java.util.concurrent.atomic.AtomicBoolean();
@@ -101,7 +102,7 @@ public final class MainActivity extends Activity {
                 String url=req.getUrl().toString();
                 if(url.startsWith(BASE)){
                     String path=url.substring(BASE.length());
-                    if(path.matches("(index\\.html|style\\.css|ledger\\.js|recognize\\.js|ui\\.js|market\\.js|pricing\\.js|range\\.js|categories\\.js|customize\\.js|appearance\\.css|offline\\.js|localbook\\.js|offline\\.css|motion\\.js|motion\\.css|restore\\.js|subscriptions\\.js|subs-ui\\.js|subs\\.css|reconcile\\.js|sync-ui\\.js|sales\\.js|sales\\.css)")){
+                    if(WEB_ASSETS.contains(path)){
                         String mime=path.endsWith(".html")?"text/html":path.endsWith(".css")?"text/css":"application/javascript";
                         try{return new WebResourceResponse(mime,"UTF-8",getAssets().open(path));}catch(IOException ignored){}
                     }

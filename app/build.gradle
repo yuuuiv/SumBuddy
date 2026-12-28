@@ -1,5 +1,20 @@
 plugins { id 'com.android.application' version '8.9.2' }
 def personal = project.hasProperty('personalSheets')
+// The entry page is the single source of truth for the WebView allowlist.
+// Only packaged, top-level scripts and styles are accessible to that page.
+def webRoot = layout.projectDirectory.dir('src/main/assets')
+def webAssets = ['index.html']
+def page = providers.fileContents(webRoot.file('index.html')).asText.get()
+page.findAll(/(?i)<(?:script|link)\b[^>]*>/).each { tag ->
+    def ref = tag =~ /(?i)\s(?:src|href)\s*=\s*["']([^"']+)["']/
+    def name = ref.find() ? ref.group(1) : ''
+    def suffix = tag.toLowerCase(Locale.ROOT).startsWith('<script') ? '.js' : '.css'
+    if (!(name ==~ /[a-zA-Z0-9_-]+\.(js|css)/) || !name.endsWith(suffix) ||
+            !webRoot.file(name).asFile.isFile()) {
+        throw new GradleException("Invalid or missing WebView asset in index.html: $tag")
+    }
+    webAssets.add(name)
+}
 android {
     namespace 'app.zhangye.local'
     compileSdk 35
@@ -8,8 +23,9 @@ android {
         applicationId 'app.zhangye.offline'
         minSdk 26
         targetSdk 35
-        versionCode 17
-        versionName '1.6.4'
+        versionCode 18
+        versionName '1.6.5'
+        buildConfigField 'String', 'WEB_ASSETS', '"' + webAssets.join(',') + '"'
         if (project.hasProperty('lite')) { ndk { abiFilters 'arm64-v8a' } }
     }
     sourceSets.main.java.srcDir(personal ? 'src/sync/java' : 'src/offgrid/java')

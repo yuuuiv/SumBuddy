@@ -346,7 +346,7 @@ function markPage(){
  return head('手动核对市值')+`<div class="card"><h2>${esc(p.product)}</h2>${slot('上次持仓金额',num(p.value,p.ccy))}${markDraft?slot('新持仓金额',num(markDraft.value,p.ccy))+slot('估值变动',signed(L.round(markDraft.value-p.value),p.ccy))+slot('估值日',esc(markDraft.date)):`<label>持仓金额（${esc(p.ccy)}）<input inputmode="decimal" id="markInput" placeholder="原币总金额"></label><label>估值日<input type="date" id="markDate" value="${L.day()}" max="${L.day()}"></label>`}</div>`+note('填写持仓总市值。只改估值，不计收支。若有买入、卖出或分红请另行核对，避免重复计入。')+(markDraft?rowActions('editMark','confirmMark','确认更新'):btn('previewMark','预览变动','primary full mt'));
 }
 let versionState='',availableTag='';
-const currentVersion=()=>typeof App.version==='function'?App.version():'1.6.4';
+const currentVersion=()=>typeof App.version==='function'?App.version():'1.6.5';
 function updatePanel(){
  if(typeof App.updatePage!=='function')return '';
  const v=esc(currentVersion());

@@ -4,6 +4,11 @@ Sum 是合计，Buddy 是搭子。SumBuddy 是一个 Android 记账工具，可�
 
 [下载最新版 SumBuddy.apk](https://github.com/yuuuiv/SumBuddy/releases/latest/download/SumBuddy.apk) · [版本记录](https://github.com/yuuuiv/SumBuddy/releases)
 
+## 1.6.5 更新
+
+- 修复 Android 上同步订阅、同步整本账时的 `SubscriptionSync is not defined` 报错，以及手动填单和往来页面无法加载汇率选项的问题。
+- 安装时选择覆盖更新，保留手机上的记录。进入「自动续费 → 同步订阅」重新读取差异，确认后才会写入。
+
 ## 1.6.4 更新
 
 - 在「自动续费 → 同步订阅」单独核对手机与表格里的计划，也可从「同步表格」一起核对其他账目。两种入口都先列差异，确认后提交并回读。仅同步计划时，其他待同步流水和往来保持原状。
@@ -78,3 +83,7 @@ gradle :app:assembleRelease -Plite -PpersonalSheets
 ```
 
 构建结果位于 `app/build/outputs/apk/release/`，发布前需自行签名。省略 `-PpersonalSheets` 可生成不带联网权限的版本，省略 `-Plite` 可构建多架构包。为延续旧版应用数据，Android application ID 保持不变。
+
+### 安装包回归测试
+
+构建时从 `index.html` 生成 WebView 可加载的脚本和样式清单。发布前安装 Python Playwright 和 Chromium，运行 `python tests/apk_webview.py SumBuddy.apk`。如使用本机 Chrome，追加 `--channel chrome`。测试从 APK 读取已编译的清单和网页，在 Chromium 中模拟资源加载，检查两种同步入口、取消预览及日元汇率选项。所有账本与网络请求均使用模拟数据。

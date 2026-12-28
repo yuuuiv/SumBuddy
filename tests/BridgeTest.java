@@ -53,7 +53,7 @@ final class BridgeTest {
         cells.getJSONObject(17).put("note","reserved");SheetRequestsTest.refused(ops,grid);
         cells.getJSONObject(17).remove("note");cells.getJSONObject(0).put("userEnteredValue",new JSONObject().put("formulaValue","=\"\""));
         SheetRequestsTest.refused(ops,grid);
-        if(args.length>0)ok(ReleaseCheck.parse(new JSONObject(java.nio.file.Files.readString(java.nio.file.Path.of(args[0])))).equals("v1.6.0"));
+        if(args.length>0)ok(ReleaseCheck.parse(new JSONObject(java.nio.file.Files.readString(java.nio.file.Path.of(args[0])))).equals("v1.6.1"));
         System.out.println("PASS: pinned release source, version ordering, link validation, exact friend and payment columns, wrong directions, unsafe rows, hidden formulas and notes");
     }
 }

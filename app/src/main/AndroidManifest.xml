@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
   <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
-  <application android:label="@string/app_name" android:theme="@style/AppTheme" android:icon="@drawable/mark"
+  <application android:label="@string/app_name" android:theme="@style/AppTheme" android:icon="@mipmap/sb_blue"
       android:allowBackup="false" android:fullBackupContent="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
     <provider android:name="com.google.mlkit.common.internal.MlKitInitProvider" android:authorities="${applicationId}.mlkitinitprovider" tools:node="remove" />
     <service android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService" tools:node="remove" />
@@ -9,12 +9,73 @@
     <activity android:name=".MainActivity" android:label="@string/app_name" android:exported="true" android:launchMode="singleTask"
         android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|uiMode" android:windowSoftInputMode="adjustResize">
       <intent-filter>
-        <action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/>
-      </intent-filter>
-      <intent-filter>
         <action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/>
         <data android:mimeType="image/*"/><data android:mimeType="text/plain"/>
       </intent-filter>
     </activity>
+    <activity-alias android:name="app.zhangye.local.LauncherBlue"
+        android:targetActivity=".MainActivity" android:label="@string/app_name" android:icon="@mipmap/sb_blue"
+        android:enabled="true" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name="app.zhangye.local.LauncherGreen"
+        android:targetActivity=".MainActivity" android:label="@string/app_name" android:icon="@mipmap/sb_green"
+        android:enabled="false" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name="app.zhangye.local.LauncherMidnight"
+        android:targetActivity=".MainActivity" android:label="@string/app_name" android:icon="@mipmap/sb_midnight"
+        android:enabled="false" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name="app.zhangye.local.LauncherGold"
+        android:targetActivity=".MainActivity" android:label="@string/app_name" android:icon="@mipmap/sb_gold"
+        android:enabled="false" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name="app.zhangye.local.LauncherGraphite"
+        android:targetActivity=".MainActivity" android:label="@string/app_name" android:icon="@mipmap/sb_graphite"
+        android:enabled="false" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name="app.zhangye.local.LauncherMono"
+        android:targetActivity=".MainActivity" android:label="@string/app_name" android:icon="@mipmap/sb_mono"
+        android:enabled="false" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name="app.zhangye.local.LauncherPearl"
+        android:targetActivity=".MainActivity" android:label="@string/app_name" android:icon="@mipmap/sb_pearl"
+        android:enabled="false" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name="app.zhangye.local.LauncherApricot"
+        android:targetActivity=".MainActivity" android:label="@string/app_name" android:icon="@mipmap/sb_apricot"
+        android:enabled="false" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
   </application>
 </manifest>

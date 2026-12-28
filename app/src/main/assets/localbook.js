@@ -54,6 +54,23 @@ const LocalBook=(()=>{
    check(d.positions.length<200,'持仓数量已达上限');
    const cny=value*d.rates[ccy];
    d.positions.push({product,bank:'手动登记',value,ccy,cny,firstDate:L.day()});
+   if(x.track){
+     const c=String(x.symbol||'').trim().toUpperCase(),q=Number(x.units);
+     const wm=ccy==='USD'&&['boc','icbc'].includes(x.securityType);
+     const ok=ccy==='USD'?(wm?/^[A-Z0-9]{6,20}$/.test(c):/^[A-Z]{1,6}$/.test(c)):ccy==='CNY'&&/^\d{6}(\.(SH|SZ))?$/.test(c);
+     check(ok,'请核对证券或理财代码与币种');
+     check(/^\d{1,8}(\.\d{1,8})?$/.test(String(x.units))&&q>0&&value>0,'请填写正数份额与总市值');
+     check(M.validDate(x.quoteDay)&&x.quoteDay<=L.day(),'请核对当前估值日');
+     const t={g:d.positions.length-1,c,n:product,q,p:value/q,v:value,d:x.quoteDay,track:true};
+     if(wm)t.wm=true;
+     if(wm&&x.securityType==='icbc'){
+       check(/^\d{22}$/.test(x.disclosure||'')&&/^Z\d{13}$/.test(x.registration||''),'请核对银行披露页 ID 和登记编码');
+       t.disclosure=x.disclosure;t.registration=x.registration;
+     }
+     delete d.marketChecked;
+     d.securities=[...(d.securities||[]),t];
+     d.positions[t.g].bank=M.provider(t);
+   }
    d.cash=L.round(d.cash+cny,1e8);
    return L.validate(d);
  }
@@ -64,6 +81,7 @@ const LocalBook=(()=>{
    d.priceFX={...d.rates,...d.priceFX,[ccy]:one};
    d.priceCash={...d.rates,...d.priceCash,[ccy]:cash};
    d.rateDates={...d.rateDates,[ccy]:date};
+   if(d.quoteAt){delete d.quoteAt[ccy]}
    return L.validate(d);
  }
  const lastRateDate=(d,c)=>d.rateDates?.[c]||(d.fxAt||d.fxDate).slice(0,10);

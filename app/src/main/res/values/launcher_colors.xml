@@ -1,0 +1,10 @@
+<resources>
+    <color name="sb_blue">#294AB3</color>
+    <color name="sb_green">#116456</color>
+    <color name="sb_midnight">#191970</color>
+    <color name="sb_gold">#14120F</color>
+    <color name="sb_graphite">#18191C</color>
+    <color name="sb_mono">#070707</color>
+    <color name="sb_pearl">#FAFAFC</color>
+    <color name="sb_apricot">#202934</color>
+</resources>

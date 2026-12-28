@@ -54,6 +54,18 @@ const LocalUI=(()=>{
    let html=textBox(invest?'持仓名称':'账户名称','name',invest?'如指数基金':'如工资卡',invest?40:28);
    if(!invest)html+=select('账户性质','type',[['asset','余额账户'],['notes','现金钱包'],['debt','信用账户']]);
    html+=`<div class="two">${select('币种','ccy',B.currencies.map(c=>[c,ccyNames[c]+' '+c]))}${amountBox(invest?'当前总市值':form.type==='debt'?'期初待还金额':'期初余额')}</div>`;
+   if(invest&&SheetUI.enabled()&&['CNY','USD'].includes(form.ccy)){
+     html+=optional('track','按份额联网更新');
+     if(form.track){
+       const usd=form.ccy==='USD';
+       if(usd)html+=select('产品类型','securityType',[['us','美股 / ETF'],['boc','中银美元理财'],['icbc','工银美元理财']]);
+       const icbc=usd&&form.securityType==='icbc';
+       html+=textBox('公开代码','symbol',usd?(icbc||form.securityType==='boc'?'银行份额代码':'如 AAPL'):'如 600000.SH、000001.SZ，基金填 6 位代码',20);
+       if(icbc)html+=textBox('登记编码','registration','Z 开头的产品登记编码',14)+textBox('官网披露页 ID','disclosure','详情页网址 id 参数的 22 位数字',22);
+       html+='<div class="two">'+amountBox('持有份额','units','股数或份额')+input('当前估值日','quoteDay',`type="date" max="${L.day()}"`)+'</div>';
+       html+='<p class="hint">只填公开代码和披露编号。用总市值除以份额核对初始单价，后续按持有份额重新估值。</p>';
+     }
+   }
    if(foreign)html+=db.rates[form.ccy]?note('每 1 '+form.ccy+' 折合 '+localUnits(Market.activeFX(db,{n:'',ccy:form.ccy}))+' 元，确认前可核对折算结果。'):amountBox('每 1 '+form.ccy+' 折合人民币','fx','填写汇率');
    return '<div class="card">'+html+'</div>'+note(invest?'用于补登记已有持仓。市值计入净资产，不从付款账户扣款。避免再次计入已有账户余额。':'余额按原币填写。信用账户输入正数表示尚未偿还，金额会从净资产中扣除。');
  }
@@ -98,7 +110,7 @@ const LocalUI=(()=>{
      input('发货时间（选填）','shipped','type="datetime-local" step="1"')+'</div>';
  }
  function privacy(){
-   return `<div class="card"><h2>账本留在本机</h2><p>${SheetUI.enabled()?'本版支持联网。手动同步时通过 Google 授权访问指定表格，确认前只读取差异。手动检查版本时会请求 GitHub 公开发布信息，不附带账本或 Google 授权。':'本版本没有联网权限。'}账户、余额、备注和往来以加密文件保存在应用私有目录。汇率和市值需自己更新。</p></div>
+   return `<div class="card"><h2>账本留在本机</h2><p>${SheetUI.enabled()?'本版支持联网。手动同步时通过 Google 授权访问指定表格，确认前只读取差异。手动检查版本时会请求 GitHub 公开发布信息，不附带账本或 Google 授权。':'本版本没有联网权限。'}账户、余额、备注和往来以加密文件保存在应用私有目录。${SheetUI.enabled()?'自动估值会按公开代码查询腾讯行情、中银理财、工银理财和中国银行，不发送金额、份额或账户。可在资产的「估值与汇率」中关闭。':''}</p></div>
    ${title('截图与草稿')}<div class="card"><p>文字填单无需识图。你选择图片并同意后，应用才启动随包的 ML Kit 中文识别模型。识别文字用于核对交易，确认后保存账单字段。应用不保存图片副本。</p>
    <p>外部应用分享、粘贴和 USB 配对可把草稿送进本机。配对仅在前台短时有效，不提供账本读取接口。使用其他 AI 服务之前，请自行核对要交给对方的内容。</p></div>
    ${title('你可以控制的文件')}<div class="card"><p>加密备份和完整历史码需要密码。点击复制历史码后，加密内容会进入系统剪贴板，可能被输入法或剪贴板同步服务读取。导出的流水 JSON 是明文，保存位置与后续分享由你选择。其他应用、文档管理器与系统备份可能有独立的数据处理方式。</p>
@@ -118,8 +130,9 @@ const LocalUI=(()=>{
    if(!el.id?.startsWith('ob-'))return false;
    capture();
    if(el.id.startsWith('ob-on'))$('#ob-b'+el.id.slice(5)).disabled=!el.checked;
-   if(['ob-type','ob-ccy','ob-status'].includes(el.id)){
-     if(el.id==='ob-ccy')form.fx='';
+   if(['ob-type','ob-ccy','ob-status','ob-track','ob-securityType'].includes(el.id)){
+     if(el.id==='ob-ccy'){form.fx='';form.track=false;form.symbol='';form.securityType='us'}
+     if(el.id==='ob-securityType')form.symbol='';
      goto('localForm',false);
    }
    return true;
@@ -135,6 +148,10 @@ const LocalUI=(()=>{
    }else if(kind==='account'||kind==='holding'){
      proposed=kind==='account'?B.addAccount(db,{...form,debt:form.type==='debt',notes:form.type==='notes'}):B.addPosition(db,form);
      extra=slot(esc(form.name)+(kind==='holding'?' · 持仓':form.type==='debt'?' · 待还':''),num(+form.b||0,form.ccy));
+     if(kind==='holding'&&form.track){
+       const t=proposed.securities[proposed.securities.length-1];
+       extra+=slot(esc(Market.provider(t)),esc(t.c))+slot('份额 × 单价',localUnits(t.q)+' × '+localUnits(t.p))+slot('初始估值日',t.d);
+     }
    }else if(kind==='fx'){
      const {ccy,fx,date}=form,notes=$('#ob-cash')?form.cash:fx;
      proposed=B.updateRate(db,ccy,fx,notes,date);
@@ -183,7 +200,7 @@ const LocalUI=(()=>{
    checkAck();
    if(page!=='localForm'||kind!=='erase'||$('#ob-erase').value.trim()!=='清除')throw Error('请核对清除操作并输入「清除」');
    if(!App.eraseLedger())throw Error('未能清除，请检查本机存储');
-   db=m=null;reset();discard();App.cancelImport();goto('unlock');toast('本机账本已清除');
+   db=m=null;Pricing.reset();reset();discard();App.cancelImport();goto('unlock');toast('本机账本已清除');
  }
  function discard(){form={};extra='';proposed=snapshot=null;kind=''}
  function backLocal(){
@@ -194,17 +211,17 @@ const LocalUI=(()=>{
  function pricePage(){
    const rows=(m.positions||[]).flatMap((p,i)=>{
      const entries=(db.securities||[]).map((t,j)=>[t,j]).filter(([t])=>t.g===i);
-     if(entries.length&&!db.manualMarks?.[i])return entries.map(([t,j])=>action('part',esc(t.n),esc(t.c)+' · '+esc(Market.latest(t).at.slice(0,10))+' · '+money(Market.aum(t),p.ccy),j));
+     if(entries.length&&!db.manualMarks?.[i])return entries.map(([t,j])=>action('part',esc(t.n),esc(t.c)+' · '+money(Market.aum(t),p.ccy)+Pricing.line(t),j));
      return [action('mark',esc(p.product),esc(db.manualMarks?.[i]?.date||p.firstDate||db.asof)+' · '+money(p.value,p.ccy),i)];
    });
    const currency=B.activeCurrencies(db);
-   return head('估值与汇率')+note('本机手动更新。选择一项查看原值，核对后保存。')+
+   return head('估值与汇率')+Pricing.panel()+
      title('持仓',btn('local-holding',ic('plus')+'登记持仓'))+
      (rows.length?list(rows.join('')):empty('还没有登记投资持仓'))+
      ((db.securities||[]).some(t=>t.wm&&!db.manualMarks?.[t.g])?btn('pic',ic('img')+'从持仓截图核对净值','soft full mt'):'')+
      title('汇率','<small>每 1 单位折合人民币</small>')+
      (currency.length?list(currency.map(c=>action('local-fx',ccyNames[c]+' · '+c,
-       esc(B.lastRateDate(db,c))+' · '+localUnits((db.priceFX||db.rates)[c])+' 元',c)).join('')):empty('添加外币账户或持仓后，可在这里调整汇率'));
+       '现汇 '+localUnits((db.priceFX||db.rates)[c])+' 元'+Pricing.fxLine(c),c)).join('')):empty('添加外币账户或持仓后，可在这里调整汇率'));
  }
  function actLocal(a,id){
    if(a.startsWith('local-')){begin(a.slice(6),id);return true}

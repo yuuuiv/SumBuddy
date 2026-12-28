@@ -25,12 +25,13 @@ public final class MainActivity extends Activity {
         return getSharedPreferences(APPEARANCE,MODE_PRIVATE).getString("tone","auto-b");
     }
     private void paintChrome(String preference){
-        boolean night=preference.equals("c")||(preference.startsWith("auto-")&&systemNight());
-        int color=Color.parseColor(night?"#141b23":preference.endsWith("a")?"#eff5f1":"#f0f4fc");
+        String tone=LaunchColors.active(preference,systemNight());
+        boolean night=LaunchColors.dark(tone);
+        int color=Color.parseColor(LaunchColors.background(tone));
         if(web!=null)web.setBackgroundColor(color);
         Window window=getWindow();
         window.setStatusBarColor(color);
-        window.setNavigationBarColor(night?Color.parseColor("#202934"):Color.WHITE);
+        window.setNavigationBarColor(night?Color.parseColor(LaunchColors.navigation(tone)):Color.WHITE);
         window.getDecorView().setBackgroundColor(color);
         if(Build.VERSION.SDK_INT>=30){
             WindowInsetsController control=window.getInsetsController();
@@ -50,7 +51,18 @@ public final class MainActivity extends Activity {
     private static final int PICK=4,WRITE=5,IMPORT=6;
     private static final String BASE="https://appassets.androidplatform.net/";
     private final ExecutorService bg=Executors.newSingleThreadExecutor();
+    private final ExecutorService prices=Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicBoolean querying=new java.util.concurrent.atomic.AtomicBoolean();
     private WebView web;
+    private Disclosures disclosures;
+    private String normalFeed, disclosureFeed;
+    private void deliverPrices(){
+        if(normalFeed==null||disclosureFeed==null)return;
+        String result=normalFeed+disclosureFeed;
+        normalFeed=null;disclosureFeed=null;disclosures=null;
+        querying.set(false);
+        if(!isDestroyed()&&!isFinishing())event("prices",result);
+    }
     private Vault vault;
     private volatile Inbox inbox;
     private TextRecognizer reader;
@@ -89,7 +101,7 @@ public final class MainActivity extends Activity {
                 String url=req.getUrl().toString();
                 if(url.startsWith(BASE)){
                     String path=url.substring(BASE.length());
-                    if(path.matches("(index\\.html|style\\.css|ledger\\.js|recognize\\.js|ui\\.js|market\\.js|range\\.js|categories\\.js|customize\\.js|appearance\\.css|offline\\.js|localbook\\.js|offline\\.css|motion\\.js|motion\\.css|restore\\.js|subscriptions\\.js|subs-ui\\.js|subs\\.css|reconcile\\.js|sync-ui\\.js|sales\\.js|sales\\.css)")){
+                    if(path.matches("(index\\.html|style\\.css|ledger\\.js|recognize\\.js|ui\\.js|market\\.js|pricing\\.js|range\\.js|categories\\.js|customize\\.js|appearance\\.css|offline\\.js|localbook\\.js|offline\\.css|motion\\.js|motion\\.css|restore\\.js|subscriptions\\.js|subs-ui\\.js|subs\\.css|reconcile\\.js|sync-ui\\.js|sales\\.js|sales\\.css)")){
                         String mime=path.endsWith(".html")?"text/html":path.endsWith(".css")?"text/css":"application/javascript";
                         try{return new WebResourceResponse(mime,"UTF-8",getAssets().open(path));}catch(IOException ignored){}
                     }
@@ -103,9 +115,9 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent i){
         super.onNewIntent(i);if(Intent.ACTION_SEND.equals(i.getAction())){shared=i;consume();}
     }
-    @Override protected void onResume(){super.onResume();active=true;consume();}
+    @Override protected void onResume(){super.onResume();active=true;consume();if(ready)event("foreground","");}
     @Override protected void onStop(){
-        super.onStop();active=false;stopPair();
+        super.onStop();active=false;stopPair();if(disclosures!=null)disclosures.finish();
         if(reader!=null&&!recognizing){reader.close();reader=null;}
         if(cacheSize()>3*1024*1024L)clearTransient(false);
     }
@@ -124,6 +136,7 @@ public final class MainActivity extends Activity {
     }
     private SheetsBridge sheets;
     @Override protected void onDestroy(){
+        prices.shutdownNow();if(disclosures!=null)disclosures.finish();
         if(sheets!=null){sheets.close();web.removeJavascriptInterface("SheetPort");}
         stopPair();bg.shutdownNow();if(reader!=null)reader.close();web.removeJavascriptInterface("App");web.destroy();super.onDestroy();
     }
@@ -287,12 +300,30 @@ public final class MainActivity extends Activity {
                 }
             });
         }
+        @JavascriptInterface public String currentIcon(){return LaunchColors.current(MainActivity.this);}
+        @JavascriptInterface public boolean selectIcon(String key){return LaunchColors.select(MainActivity.this,key);}
         @JavascriptInterface public String appearance(){return savedTone();}
         @JavascriptInterface public boolean night(){return systemNight();}
         @JavascriptInterface public boolean changeAppearance(String tone){
-            if(tone==null||!tone.matches("a|b|c|auto-[ab]"))return false;
+            if(tone==null||!tone.matches("(?:auto-)?[abcdefgm]"))return false;
             getSharedPreferences(APPEARANCE,MODE_PRIVATE).edit().putString("tone",tone).apply();
             runOnUiThread(()->{if(!isDestroyed())paintChrome(tone);});
+            return true;
+        }
+        @JavascriptInterface public boolean quotes(String publicCodes,String publicPages,boolean fx){
+            if(!sheets.enabled()||!querying.compareAndSet(false,true))return false;
+            runOnUiThread(()->{
+                if(isDestroyed()||isFinishing()||prices.isShutdown())return;
+                normalFeed=null;disclosureFeed=null;
+                prices.execute(()->{
+                    String text="";
+                    try{text=Quotes.fetch(publicCodes,fx);}catch(Exception ignored){}
+                    final String captured=text;
+                    if(!prices.isShutdown())runOnUiThread(()->{normalFeed=captured;deliverPrices();});
+                });
+                disclosures=new Disclosures(MainActivity.this,publicPages,text->{disclosureFeed=text;deliverPrices();});
+                if(active)disclosures.next();else disclosures.finish();
+            });
             return true;
         }
         @JavascriptInterface public String space(){return "["+sizeOf(getNoBackupFilesDir(),false)+","+cacheSize()+"]";}

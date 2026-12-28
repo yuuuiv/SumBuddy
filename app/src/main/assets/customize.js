@@ -1,30 +1,57 @@
 'use strict';
-const tones={b:'海盐蓝',a:'松石绿',c:'夜色杏'};
-let toneMode='auto-b',nightOn=false;
+const palettes=[["b","Blue","海盐蓝","#294AB3","#FAFCFF","#95B4FF"],["a","Green","松石绿","#116456","#F5FFFC","#80DCC2"],["m","Midnight","午夜蓝","#191970","#F5F5FF","#929BFA"],["g","Gold","黑金","#14120F","#F5D893","#B28A46"],["d","Graphite","黑灰","#18191C","#B6B9C1","#686D77"],["e","Mono","黑白","#070707","#FFFFFF","#BFBFBF"],["f","Pearl","白灰","#FAFAFC","#5D626C","#B0B5BF"],["c","Apricot","夜色杏","#202934","#FFD3A5","#C28663"]];
+const markPaths=["M40 30 H62 L74 42 V75 Q74 78 71 78 H37 Q34 78 34 75 V36 Q34 30 40 30 Z","M62 30 L74 42 H66 Q62 42 62 38 Z","M60 39 H50 C39 39 38 54 49 55 L57 56 C61 56.5 60 61 57 61 H43 V67 H57 C68 67 69 52 58 51 L50 50 C46 49.5 47 45 50 45 H60 Z M41 71 H47 V73.6 H41 Z M51 71 H57 V73.6 H51 Z M61 71 H67 V73.6 H61 Z M34 64 A3.4 3.4 0 0 1 34 70.8 Z M74 64 A3.4 3.4 0 0 0 74 70.8 Z"];
+const tones=Object.fromEntries(palettes.map(([code,,name])=>[code,name]));
+let toneMode='auto-b',nightOn=false,appearanceTab='theme',desktopKey='b';
 try{
  const pref=App.appearance?.();
- if(/^(?:a|b|c|auto-[ab])$/.test(pref))toneMode=pref;
+ if(/^(?:auto-)?[abcdefgm]$/.test(pref))toneMode=pref;
  nightOn=App.night?.()??matchMedia('(prefers-color-scheme: dark)').matches;
+ const icon=App.currentIcon?.();
+ if(tones[icon])desktopKey=icon;
 }catch{}
-let daylight=toneMode.endsWith('a')?'a':'b';
+const autoLight=k=>k==='c'?'b':'deg'.includes(k)?'f':k;
+const autoDark=k=>'degm'.includes(k)?k:'c';
 function paintTone(){
- const tone=toneMode.startsWith('auto-')?(nightOn?'c':daylight):toneMode;
+ const k=toneMode.slice(-1),auto=toneMode.startsWith('auto-');
+ const tone=auto?(nightOn?autoDark(k):autoLight(k)):k;
+ const midnight=nightOn&&tone==='m'&&auto;
  document.documentElement.dataset.tone=tone;
+ document.documentElement.dataset.dark=String('cdeg'.includes(tone)||midnight);
 }
 paintTone();
 function switchTone(next){
+ if(!/^(?:auto-)?[abcdefgm]$/.test(next))throw Error('请选择可用主题');
  if(typeof App.changeAppearance==='function'&&!App.changeAppearance(next))throw Error('外观未能保存，请重试');
  toneMode=next;
- if(next.endsWith('a')||next.endsWith('b'))daylight=next.slice(-1);
  paintTone();
  goto('settings',false);
 }
+function switchIcon(next){
+ if(!tones[next]||!App.selectIcon(next))throw Error('桌面暂时未能切换，请重试');
+ desktopKey=next;
+ goto('settings',false);toast('已选择'+tones[next]+'，桌面可能稍后刷新');
+}
+function appMark(key,brand=false){
+ const [,,,bg,fg,crease]=palettes.find(x=>x[0]===key)||palettes[0];
+ const fields=brand?['currentColor','currentColor','var(--blue)']:[fg,crease,bg];
+ return `<svg aria-hidden="true" class="sbMark" viewBox="14 14 80 80"><path fill="${brand?'var(--blue)':bg}" d="M14 14H94V94H14Z"/>${markPaths.map((path,i)=>`<path d="${path}" fill="${fields[i]}"${brand&&i===1?' opacity=".6"':''}/>`).join('')}</svg>`;
+}
 function appearancePanel(){
- const active=document.documentElement.dataset.tone,auto=toneMode.startsWith('auto-');
- return title('外观',`<small>${tones[active]}${auto?' · 自动':''}</small>`)+
- `<div class="card appearance"><div class="tonePicker" role="group" aria-label="选择固定主题">${Object.entries(tones).map(([k,v])=>
- `<button class="themeChoice" data-act="theme" data-id="${k}" aria-pressed="${active===k}"><span class="themeDemo demo-${k}"><i></i><b></b><em></em></span><span>${v}${active===k?ic('check'):''}</span></button>`).join('')}</div>
- <button type="button" data-act="autoTone" class="autoTone" role="switch" aria-checked="${auto}"><span>跟随系统夜间模式<small>${auto?'日间用'+tones[daylight]+'，夜间用夜色杏':'选定配色后保持不变'}</small></span><i></i></button></div>`;
+ const active=document.documentElement.dataset.tone,auto=toneMode.startsWith('auto-'),base=toneMode.slice(-1);
+ const canPick=typeof App.selectIcon==='function',icons=canPick&&appearanceTab==='desktop';
+ const selected=icons?desktopKey:active;
+ const subtitle=tones[selected]+(selected==='m'?' · #191970':'')+(auto&&!icons?' · 自动':'');
+ const tabs=canPick?`<div class="sbTabs" role="group" aria-label="外观选项">
+   <button data-act="appearanceTab" data-id="theme" aria-pressed="${!icons}">界面配色</button>
+   <button data-act="appearanceTab" data-id="desktop" aria-pressed="${icons}">桌面图标</button></div>`:'';
+ const colors=palettes.map(([k,,v])=>{
+   const sample=icons?appMark(k):`<span class="themeDemo demo-${k}"><i></i><b></b><em></em></span>`;
+   return `<button type="button" class="themeChoice" data-act="${icons?'desktopIcon':'theme'}" data-id="${k}" aria-label="${v}" aria-pressed="${selected===k}">${sample}<span>${v}</span>${selected===k?'<em class="sbCheck">'+ic('check')+'</em>':''}</button>`;
+ }).join('');
+ const foot=icons?'<p class="sbFoot">点选后应用到桌面，界面配色保持不变。部分桌面需要稍等或重新添加图标。</p>':
+  `<button type="button" data-act="autoTone" class="autoTone" role="switch" aria-checked="${auto}"><span>跟随系统夜间模式<small>${auto?'日间用'+tones[autoLight(base)]+'，夜间用'+(base==='m'?'深色午夜蓝':tones[autoDark(base)]):'选定配色后保持不变'}</small></span><i></i></button>`;
+ return title('外观',`<small>${subtitle}</small>`)+`<div class="card appearance">${tabs}<div class="tonePicker" role="group" aria-label="${icons?'桌面图标配色':'选择固定主题'}">${colors}</div>${foot}</div>`;
 }
 let categoryIndex=-1,categoryOrigin='history',categoryDraftIndex=-1,bulkSuggestions=[],showCategoryTotals=false;
 const labelOf=r=>r.category||Categories.empty;

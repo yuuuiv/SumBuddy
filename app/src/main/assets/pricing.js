@@ -1,0 +1,105 @@
+'use strict';
+const Pricing=(()=>{
+ const interval=15*60000,retry=2*60000;
+ let until=0,active=null,waiting=null,report=null,message='',basis=null;
+ const enabled=()=>!!db&&!db.demo&&SheetUI.enabled()&&typeof App.quotes==='function';
+ const hasData=()=>{const q=Market.request(db);return !!(q.symbols||q.disclosures||q.currencies.length)};
+ const safe=()=>!document.hidden&&['home','quotes','assets'].includes(page)&&!working;
+ function updateView(){
+  if(page==='home'){
+   const n=$('#homeNet');
+   if(n)n.textContent=money(L.totals(m).net);
+  }else if(page==='quotes'||page==='assets')goto(page,false);
+ }
+ function reset(){
+  if(active)active.ignored=true;
+  waiting=null;basis=null;until=0;report=null;message='';
+ }
+ function check(manual=false){
+  if(!safe()||!enabled())return;
+  const now=Date.now();
+  if(waiting){
+   const {snapshot,raw,started}=waiting;
+   waiting=null;
+   if(snapshot===db&&now-started<retry){
+    try{
+     report=Market.inspect(db,raw,now);
+     if(report.num)persist({...db,...report.patch,marketChecked:now});
+     message='';
+     if(report.failed)until=now+retry;
+    }catch(e){report=null;message='本次更新失败，已保留原估值';until=now+retry}
+    updateView();return;
+   }
+   until=0;
+  }
+  if(active||(!manual&&db.autoPrices===false))return;
+  const req=Market.request(db),id=JSON.stringify(req);
+  const changed=basis!==null&&basis!==id;
+  if(basis!==id){basis=id;until=0;report=null;message=''}
+  if(!hasData()){if(manual)toast('请先登记持仓代码或外币');return}
+  const age=now-db.marketChecked;
+  if(!manual&&(now<until&&until-now<=interval||!changed&&!until&&age>=0&&age<interval))return;
+  if(manual&&until-now>interval-5000&&until-now<=interval)return toast('刚刚查询过，请稍后再试');
+  const task={snapshot:db,started:now};
+  active=task;until=now+interval;message='';
+  try{
+   if(!App.quotes(req.symbols,req.disclosures,!!req.currencies.length))throw Error();
+   if(page==='quotes'||page==='assets')updateView();
+  }catch(e){active=null;until=now+retry;message='暂时无法联网，已保留原估值';updateView()}
+ }
+ function receive(key,raw){
+  if(key==='foreground'){setTimeout(check,60);return true}
+  if(key!=='prices')return false;
+  const task=active;active=null;
+  if(task&&!task.ignored)waiting={...task,raw};
+  check();return true;
+ }
+ function act(a){
+  if(!['fetchPrice','autoPrice'].includes(a))return false;
+  if(!enabled()||page!=='quotes')return true;
+  if(a==='fetchPrice'){check(true);return true}
+  const on=db.autoPrices===false;
+  persist({...db,autoPrices:on});
+  reset();goto('quotes',false);
+  if(on)check(true);
+  return true;
+ }
+ const stamp=()=>report?.seen||((Number.isSafeInteger(db.marketChecked)&&db.marketChecked>0&&db.marketChecked<=Date.now())?Market.fmt(db.marketChecked):'');
+ function summary(){
+  if(!enabled()||!hasData())return '本机估值';
+  if(active&&!active.ignored)return '行情查询中…';
+  if(db.autoPrices===false)return '自动更新已关闭';
+  if(message||(report&&report.failed===report.total))return '未取到新报价 · 已保留原值';
+  if(report?.failed)return report.failed+' 项沿用旧值 · 查看详情';
+  return stamp()?'最近查询 '+esc(stamp().slice(5,16)):'联网自动更新';
+ }
+ function panel(){
+  if(!enabled())return note('选择持仓核对估值。'+(db.demo?'演示账本不查询行情。':''));
+  const busy=active&&!active.ignored,on=db.autoPrices!==false;
+  const status=busy?'正在查询行情与净值…':message||(report?
+    (report.num?'已更新 '+report.num+' 项':'暂无新报价')+(report.failed?'，'+report.failed+' 项待核对':''):'行情与净值');
+  return `<div class="card">
+   <div class="spread"><h2>${status}</h2>${btn('fetchPrice',busy?'查询中':'立即刷新','soft')}</div>
+   ${stamp()?'<p class="hint">上次查询 '+esc(stamp())+' 北京时间</p>':''}
+   <div class="spread"><b>前台自动更新</b>${btn('autoPrice',on?'已开启 · 关闭':'已关闭 · 开启')}</div>
+   <p class="hint">打开或返回时按需查询，前台每 15 分钟检查。保留上次有效值。只调整本机估值，不改流水和表格。</p>
+   ${hasData()?'':'<p class="hint">登记持仓代码和份额，或添加外币账户后即可查询。</p>'}
+   <details class="how"><summary>行情来源与隐私</summary>腾讯行情提供股票报价和基金单位净值。银行理财取中银、工银官方披露。中行现汇、现钞分别按买入价折算。行情可能延迟，交易时段会变化。查询只使用公开代码和披露编号，不发送名称、金额、份额、流水或 Google 凭据。买卖、分红和拆股后请核对份额。</details>
+  </div>`;
+ }
+ function state(k){
+  const value=report?.states[k];
+  return value&&value!=='暂无更新'?' · '+esc(value)+'，沿用原值':'';
+ }
+ function line(t){
+  const v=Market.latest(t),from=v.feed?Market.provider(t):t.last?'本机核对':'初始估值';
+  return '<br>'+esc(from)+' · '+esc(v.at.slice(0,16))+state(t.g+':'+Market.key(t));
+ }
+ function fxLine(c){
+  const at=db.quoteAt?.[c];
+  return (at?'<br>中国银行 · '+esc(String(at).slice(0,16))+' · 现钞 '+localUnits(db.priceCash?.[c]):'<br>本机记录 · '+esc(LocalBook.lastRateDate(db,c)))+state(c);
+ }
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(check,100)});
+ if(typeof setInterval==='function')setInterval(check,60000);
+ return {check,receive,act,reset,summary,panel,line,fxLine};
+})();

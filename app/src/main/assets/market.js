@@ -13,7 +13,8 @@ const Market=(()=>{
   if((d.securities||[]).length>64)throw Error('持仓数量超限');
   for(const t of d.securities||[]){
    const p=d.positions?.[t.g],id=key(t);
-   if(t.disclosure&&(!t.wm||!/^\d{22}$/.test(t.disclosure)||!/^Z\d{13}$/.test(t.registration)))throw Error('产品披露编号无效');
+   if(t.wm&&!/^[A-Z0-9]{6,20}$/.test(t.c))throw Error('理财代码无效');
+   if(t.disclosure&&(!t.wm||typeof t.disclosure!=='string'||!/^\d{22}$/.test(t.disclosure)||!/^Z\d{13}$/.test(t.registration)))throw Error('产品披露编号无效');
    if(t.last&&(!validPrice(t.last.p)||!validAt(t.last.at)||t.last.at<t.d))throw Error('保存的估值无效');
    if(seen.has(t.g+':'+id))throw Error('持仓代码重复');
    seen.add(t.g+':'+id);
@@ -49,6 +50,66 @@ const Market=(()=>{
   const full=s.length===10?s+' 00:00:00':s,ms=Date.parse(full.replace(' ','T')+'+08:00');
   return Number.isFinite(ms)&&fmt(ms)===full;
  }
+ function marketNow(us,now){
+  if(!us)return fmt(now);
+  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(now));
+  const v={};for(const part of parts)v[part.type]=part.value;
+  return v.year+'-'+v.month+'-'+v.day+' '+v.hour+':'+v.minute+':'+v.second;
+ }
+ // Only public symbols and disclosure references cross the price bridge.
+ function request(d){
+  const v=(d.securities||[]).filter(t=>!d.manualMarks?.[t.g]);
+  const symbols=[...new Set(v.filter(t=>!t.disclosure).map(key))].join(',');
+  const disclosures=[...new Set(v.filter(t=>t.disclosure).map(t=>key(t)+'_'+t.disclosure+'_'+t.registration))].join(',');
+  const currencies=fx.filter(c=>d.accounts.some(x=>x.ccy===c)||d.positions?.some(x=>x.ccy===c));
+  return {symbols,disclosures,currencies};
+ }
+ const provider=t=>t.disclosure?'工银理财':t.wm?'中银理财':key(t).startsWith('jj')?'腾讯基金净值':key(t).startsWith('us')?'腾讯行情 · 美东':'腾讯行情 · 北京';
+ function inspect(d,raw,now=Date.now()){
+  const data=new Map(),states={},patch={};let num=0,failed=0;
+  const status=(k,msg)=>{states[k]=msg;if(!msg)num++;else if(msg!=='暂无更新')failed++};
+  for(const line of String(raw).slice(0,12000).trim().split('\n')){
+   const [id,val,second,at,rest]=line.trim().split('|');
+   if(rest!==undefined||!validAt(at)||!validPrice(+val)||!validPrice(+second)&&second!=='0')continue;
+   data.set(id,data.has(id)?null:{p:+val,second:+second,at});
+  }
+  const {currencies}=request(d);
+  for(const c of currencies){
+   const q=data.get(c),date=d.rateDates?.[c],stamp=d.quoteAt?.[c]||d.fxAt;
+   const old=stamp&&(!date||stamp.slice(0,10)>=date)?stamp:(date||d.fxDate)+' 00:00:00';
+   let state='';
+   if(!q||!q.second)state='未取到牌价';
+   else if(q.at.length!==19||q.at>fmt(now+300000))state='发布时间异常';
+   else if(q.at<=old)state='暂无更新';
+   else if([q.p,q.second].some(x=>Math.abs(x/100/(d.priceFX||d.rates)[c]-1)>.2))state='牌价波动待核实';
+   else {
+    if(!patch.priceFX){
+     patch.priceFX={...d.rates,...d.priceFX};patch.priceCash={...d.rates,...d.priceCash};
+     patch.rateDates={...d.rateDates};patch.quoteAt={...d.quoteAt};
+    }
+    patch.priceFX[c]=rnd(q.p/100,1e9);patch.priceCash[c]=rnd(q.second/100,1e9);
+    patch.rateDates[c]=q.at.slice(0,10);patch.quoteAt[c]=q.at;
+   }
+   status(c,state);
+  }
+  if(d.securities?.length)patch.securities=d.securities.map(t=>{
+   if(d.manualMarks?.[t.g])return t;
+   const id=key(t),q=data.get(id),us=id.startsWith('us'),fund=id.startsWith('jj')||!!t.wm;
+   const prev=latest(t),k=t.g+':'+id;
+   let state='';
+   if(!q)state='未取到报价';
+   else if(q.at>marketNow(us,now+300000)||fund!==(q.at.length===10))state='报价时间异常';
+   else if(q.at===prev.at&&q.p!==prev.p)state='同一时点报价不同';
+   else if(q.at<=prev.at||(!t.last&&q.at.slice(0,10)===t.d&&!t.track))state='暂无更新';
+   else if(!fund&&(!validPrice(q.second)||Math.abs(q.p/q.second-1)>.3))state='昨收待核实';
+   else if(Math.abs(q.p/prev.p-1)>(fund ? .08 : .30))state='波动待核实';
+   else if(!fund&&([0,6].includes(new Date(q.at.slice(0,10)+'T00:00:00Z').getUTCDay())||
+     (us?(q.at.slice(11)<'09:30:00'||q.at.slice(11)>'16:15:00'):(q.at.slice(11)<'09:25:00'||q.at.slice(11)>'17:59:59'))))state='交易时段待核实';
+   status(k,state);
+   return state?t:{...t,last:{p:q.p,at:q.at,feed:true}};
+  });
+  return {patch,states,num,failed,total:Object.keys(states).length,seen:fmt(now)};
+ }
  function compatible(a,b){
   return !!(a&&!a.demo&&b?.priceSetup&&!a.securities?.length&&b.securities?.length&&a.asof===b.asof&&a.cash===b.cash&&
     ['rates','accounts','positions','history','friends','orders'].every(k=>JSON.stringify(a[k])===JSON.stringify(b[k])));
@@ -82,7 +143,7 @@ const Market=(()=>{
   if(!total||+total[1]!==rnd(t.q*+match[3]))throw Error('份额乘净值与截图总额不符，请手动核对');
   return {g,preview:mark(d,t,match[3],date,today)};
  }
- return {validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
+ return {inspect,request,provider,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
 })();
 if(typeof module!=='undefined')module.exports=Market;
 

@@ -24,7 +24,7 @@ const btn=(id,label,cls='link',d='')=>`<button type="button" data-act="${id}" da
 const head=(name,extra='',back='back')=>`<header><div class="row">${btn(back,ic('back')+'<span>返回</span>')}<h2>${esc(name)}</h2></div>${extra}</header>`;
 const title=(s,extra='')=>`<div class="spread section"><h2>${s}</h2>${extra}</div>`;
 const seal=`<span class="pill ok">${ic('lock')}本机账本</span>`;
-const brand=`<span class="brand">${ic('book')}SumBuddy</span>`;
+const brand=`<span class="brand">${appMark('b',true)}SumBuddy</span>`;
 const tear='<div class="tear"><div></div></div>';
 const note=(s,b=false)=>`<div class="note mt ${b?'warn':''}">${s}</div>`;
 const empty=s=>`<div class="empty">${s}</div>`;
@@ -57,6 +57,7 @@ function goto(p,top=true){
   if(top)window.scrollTo({top:0,left:0,behavior:'instant'});
  if(p==='settings')size();
  Motion.show(prior,p);
+ if([`assets`,`home`,`quotes`].includes(p))setTimeout(Pricing.check,50);
 }
 function unlock(){return page==='import'?Restore.password():LocalUI.onboarding()}
 
@@ -85,7 +86,7 @@ function home(){
  <textarea rows="1" id="entry" class="entry" aria-label="描述这笔收支" maxlength="22000" placeholder="午饭 32 元，用微信支付">${esc(homeText)}</textarea></div>
  <div class="capture">${btn('pic',ic('img')+'选截图')}${btn('manual',ic('pen')+'手动填单')}${btn('parse','生成预览 '+ic('next'),'primary')}</div></div>
  <p class="hint tight">本机识别，确认后才记账</p>
- ${btn('assets',`<span class="flex"><small>净资产（含往来）</small><strong class="num">${money(t.net)}</strong></span><span><small>闲鱼待收，另计</small><b class="num">${money(t.orders)}</b></span>${ic('next')}`,'card bigbtn mt')}
+ ${btn('assets',`<span class="flex"><small>净资产（含往来）</small><strong class="num" id="homeNet">${money(t.net)}</strong></span><span><small>闲鱼待收，另计</small><b class="num">${money(t.orders)}</b></span>${ic('next')}`,'card bigbtn mt')}
  <div class="xyHome">${btn('sales',ic('box')+'闲鱼 · '+m.orders.length+' 待收','soft')}${SheetUI.enabled()&&!db.demo?btn('sheet',ic('move')+'同步表格','soft'):''}</div>
  ${SubUI.summary()}
  ${title('最近流水',btn('history','全部 '+ic('next')))}
@@ -161,7 +162,7 @@ function checkBalances(record){
 }
 function assets(){
  const t=L.totals(m);
- return `<div class="ticket"><div class="ticketTop"><small>净资产 · 含朋友往来</small><div class="total">${money(t.net)}</div><small>${esc(db.asof)} 起 · 估值手动更新</small></div>
+ return `<div class="ticket"><div class="ticketTop"><small>净资产 · 含朋友往来</small><div class="total">${money(t.net)}</div><small>${esc(db.asof)} 起 · ${Pricing.summary()}</small></div>
  <div class="ticketBody">${slot('收付口径',num(t.cash))}${slot('加　朋友应收',signed(t.due))}${slot('减　需付给朋友',signed(-t.owed))}</div></div>`+
  `<div class="localTop">${btn('local-account',ic('plus')+'添加账户','soft')}${btn('quotes',ic('asset')+'估值与汇率','primary')}</div>`+checkBalances(db.checked14)+title('闲鱼待收 · 尚未计入')+
  list(slot('全部订单扣费后',num(t.orders))+slot('其中已发货',num(t.shipped)))+
@@ -247,7 +248,7 @@ function markPage(){
  return head('手动核对市值')+`<div class="card"><h2>${esc(p.product)}</h2>${slot('上次持仓金额',num(p.value,p.ccy))}${markDraft?slot('新持仓金额',num(markDraft.value,p.ccy))+slot('估值变动',signed(L.round(markDraft.value-p.value),p.ccy))+slot('估值日',esc(markDraft.date)):`<label>持仓金额（${esc(p.ccy)}）<input inputmode="decimal" id="markInput" placeholder="原币总金额"></label><label>估值日<input type="date" id="markDate" value="${L.day()}" max="${L.day()}"></label>`}</div>`+note('填写持仓总市值。只改估值，不计收支。若有买入、卖出或分红请另行核对，避免重复计入。')+(markDraft?rowActions('editMark','confirmMark','确认更新'):btn('previewMark','预览变动','primary full mt'));
 }
 let versionState='',availableTag='';
-const currentVersion=()=>typeof App.version==='function'?App.version():'1.6.0';
+const currentVersion=()=>typeof App.version==='function'?App.version():'1.6.1';
 function updatePanel(){
  if(typeof App.updatePage!=='function')return '';
  const v=esc(currentVersion());
@@ -263,7 +264,7 @@ function settings(){
  const n=m.history.length-db.history.length;
  return appearancePanel()+title('账本')+list((SheetUI.enabled()&&!db.demo?action('sheet','同步 Google 表格','先查看差异，确认后才写入'):'')+(db.demo?action('local-new','创建自己的账本','结束试用，设置期初余额'):'')+action('local-account','添加账户','余额、外币现金或待还款')+action('subs','自动续费','查看预计扣款、核实订阅和登记实扣')+action('categories','账单分类','管理自定义分类、匹配关键词和旧账单')+action('export','导出流水与分类',n+' 条本机流水 · '+(db.categoryEdits||[]).length+' 条历史分类',0,'down')+action('backup','保存加密备份','完整账本，可在换机后恢复')+action('codeEntry','导入账本','解析历史码、导入备份或 AI 草稿')+action('ai','AI 与 MCP','粘贴草稿或通过 USB 接收'))+
  title('本机存储')+`<div class="card">${slot('加密账本','<span id="disk">读取中</span>')+slot('可清理缓存','<span id="cache">读取中</span>')}
- <p class="hint">截图在本机识别，不保存原图。汇率与持仓由你手动更新。</p>
+ <p class="hint">截图在本机识别，不保存原图。持仓和汇率设置见「资产 → 估值与汇率」。</p>
  ${btn('clear','清理缓存','soft full mt')}</div>`+
  updatePanel()+
  note('设备丢失或卸载会失去本机账本。请定期备份。系统的「清除应用数据」会删除账本。')+list(action('local-privacy','本地数据说明','截图、备份和 USB 草稿'))+btn('local-erase','清除本机账本','danger full mt')+`<p class="hint">SumBuddy ${esc(currentVersion())}　中文识别使用 ML Kit</p>`;
@@ -353,7 +354,7 @@ function checkAck(){if($('#ack')&&!$('#ack').checked)throw Error('请先核实�
 function act(a,d,button=null){
  if(working)return;
  Motion.before(a);
- if(SheetUI.act(a)||Sales.act(a,d))return;
+ if(Pricing.act(a)||SheetUI.act(a)||Sales.act(a,d))return;
  if(SubUI.act(a,d))return;
  if(Restore.act(a))return;
  if(LocalUI.actLocal(a,d))return;
@@ -366,7 +367,9 @@ function act(a,d,button=null){
    versionState='busy';availableTag='';goto('settings',false);App.checkVersion();return;
  case 'downloadUpdate':if(versionState==='new')App.downloadUpdate();return;
  case 'theme':return switchTone(d);
- case 'autoTone':return switchTone(toneMode.startsWith('auto-')?document.documentElement.dataset.tone:'auto-'+daylight);
+ case 'appearanceTab':appearanceTab=d==='desktop'?'desktop':'theme';return goto('settings',false);
+ case 'desktopIcon':return switchIcon(d);
+ case 'autoTone':return switchTone(toneMode.startsWith('auto-')?document.documentElement.dataset.tone:'auto-'+toneMode);
  case 'categories':return goto('categories');
  case 'newCat':return enterCatEditor('categories');
  case 'modifyCat':return enterCatEditor('categories',+d);
@@ -400,7 +403,7 @@ function act(a,d,button=null){
  case 'pair':return App.pair();
 
  case 'sample':patchOnly=false;keyImport=sample();return goto('restore');
- case 'restore':checkAck();persist(keyImport);Restore.reset();LocalUI.reset();patchOnly=false;range=Period.empty();term='';rangeOpen=false;clearDraft();goto('home');App.ready();toast('账本已保存到本机');return;
+ case 'restore':checkAck();persist(keyImport);Pricing.reset();Restore.reset();LocalUI.reset();patchOnly=false;range=Period.empty();term='';rangeOpen=false;clearDraft();goto('home');App.ready();toast('账本已保存到本机');return;
    case 'filters':rangeOpen=!rangeOpen;return goto('history');
   case 'reset':showCategoryTotals=false;range=Period.empty();rangeOpen=false;term='';limit=50;return goto('history');
   case 'period':Object.assign(range,Period.dates(d,L.day()));rangeOpen=false;limit=50;return goto('history');
@@ -515,7 +518,7 @@ window.receive=(key,s)=>{
      versionState=!availableTag?'error':diff>0?'new':'current';
      if(page==='settings')goto('settings',false);return;
    }
-   if(SheetUI.receive(key,s))return;
+   if(Pricing.receive(key,s)||SheetUI.receive(key,s))return;
    if(Restore.receive(key,s))return;
    if(key==='appearance'){nightOn=s==='dark';paintTone();if(page==='settings')goto('settings',false);return}
    if(['error','unlocked','busy','image'].includes(key))working=false;

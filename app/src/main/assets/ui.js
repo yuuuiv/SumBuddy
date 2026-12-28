@@ -181,7 +181,7 @@ function historyPage(){
  ${boxF('开始日期','start')}${boxF('结束日期','end')}
  ${pickerF('收支方向','flow',['收入','支出','不计收支','待核对'])}${pickerF('分类','category',categoryList())}
  ${pickerF('交易类型','type',distinct([...L.types,...(basisMode==='权责发生'?['闲鱼待收']:[]),...m.history.map(r=>r.type)]))}${pickerF('账户','account',distinct([...m.accounts.map(a=>a.n),...(basisMode==='权责发生'?['闲鱼待收']:[]),...m.history.map(r=>r.account)]))}
- ${pickerF('币种','ccy',distinct(Object.keys(db.rates)))}${pickerF('来源','origin',['导入记录','本机新增'])}
+ ${pickerF('币种','ccy',distinct([...Object.keys(db.rates),...m.history.map(r=>r.ccy)]))}${pickerF('来源','origin',['导入记录','本机新增'])}
  ${boxF('最低金额（原币）','min','text')}${boxF('最高金额（原币）','max','text')}</div><div id="rangeError" role="alert"></div>
  <div class="bar">${btn('reset','重置','soft')}${btn('filters','取消','soft')}${btn('applyRange','应用筛选','primary')}</div></div>`:'';
  return basisBar(basisMode)+`<div class="row tools"><input type="search" aria-label="搜索流水" placeholder="搜索金额、账户、订单或备注" id="search" value="${esc(term)}"><button type="button" class="filterControl${rangeOpen||summary.length?' engaged':''}" data-act="filters" aria-expanded="${rangeOpen}">${ic('funnel')}<span>${rangeOpen?'收起':'筛选'}</span>${summary.length?'<b>'+summary.length+'</b>':''}</button></div>
@@ -193,7 +193,7 @@ function historyPage(){
 function detail(){
  const orig=m.history[chosen],r=fromFlow||orig.accrual?Period.project(db,m,fromFlow?basisMode:bases[0])[chosen]||orig:orig,last=db.batches[db.batches.length-1];
  return head('流水详情')+`<div class="card"><small>${esc(r.date)} · ${esc(r.type)}</small>${r.incoming?transferDetail(r):`<div class="total">${money(r.amount,r.ccy)}</div>`}<div class="wrap">${esc(flowMemo(r))}</div>
- ${r.basis||r.accrual?slot('记账口径',esc(r.basis||'收付实现'))+slot('往来对象',esc(r.person)):''}${r.booked?slot('实际到账',esc(r.booked)+' · '+esc(orig.account))+(r.estimated?note('缺少发货日期，按实际到账日列示。'):''):''}${r.incoming?'':slot('账户',esc(r.account))}${r.paired?slot('配对'+r.paired.type,esc(r.paired.account)+' · '+money(r.paired.amount,r.paired.ccy)):''}${slot('分类',esc(r.category||'未分类'))}${r.target&&!r.incoming?slot('对方',esc(r.target)):''}${r.split&&!r.incoming?slot('分摊',esc(r.split)):''}${slot('个人净收支',signed(r.net))}${slot('来源',chosen<db.history.length?'导入时已有':'本机已确认')}${slot('编号',esc(r.sheetId||r.id))}</div>`+
+ ${r.ccy!=='CNY'&&r.bookFx?slot('折算依据',FxUI.label(r))+slot('折合人民币',num(L.round(r.amount*r.bookFx))):''}${r.basis||r.accrual?slot('记账口径',esc(r.basis||'收付实现'))+slot('往来对象',esc(r.person)):''}${r.booked?slot('实际到账',esc(r.booked)+' · '+esc(orig.account))+(r.estimated?note('缺少发货日期，按实际到账日列示。'):''):''}${r.incoming?'':slot('账户',esc(r.account))}${r.paired?slot('配对'+r.paired.type,esc(r.paired.account)+' · '+money(r.paired.amount,r.paired.ccy)):''}${slot('分类',esc(r.category||'未分类'))}${r.target&&!r.incoming?slot('对方',esc(r.target)):''}${r.split&&!r.incoming?slot('分摊',esc(r.split)):''}${slot('个人净收支',signed(r.net))}${slot('来源',chosen<db.history.length?'导入时已有':'本机已确认')}${slot('编号',esc(r.sheetId||r.id))}</div>`+
  btn("recategorize",ic("pen")+"更改分类","soft full mt")+(last&&last.rows.some(x=>x.id===r.id)?btn('undo','撤回最近一组','danger full mt'):'');
 }
 function undo(){
@@ -205,11 +205,11 @@ function friends(){
  const names=[...new Set(m.friends.map(v=>v.person))];
  const header=`<div class="picker">${btn('peers','朋友往来',f?'selected':'')}${btn('sales','闲鱼待收 '+m.orders.length,!f?'selected':'')}</div>`;
  if(!f)return header+Sales.panel();
- return header+`<div class="card two"><div><small>朋友应收</small><h2 class="positive">${money(t.due)}</h2></div><div><small>还需付给朋友</small><h2 class="negative">${money(t.owed)}</h2></div></div><p class="hint">点项目登记实际收付款，支持分次结算。</p>`+title('未结项目',btn('local-friend',ic('plus')+'登记往来'))+
+ return header+`<div class="card two"><div><small>朋友应收</small><h2 class="positive">${money(t.due)}</h2></div><div><small>还需付给朋友</small><h2 class="negative">${money(t.owed)}</h2></div></div><p class="hint">汇总按人民币显示。点项目登记实际收付款，支持分次结算。</p>`+title('未结项目',btn('local-friend',ic('plus')+'登记往来'))+
  (names.map(n=>{
    const rows=m.friends.map((f,i)=>[f,i]).filter(([o])=>o.person===n);
    const sum=L.round(rows.reduce((a,[f])=>a+f.remain,0));
-   return title(esc(n),`<b class="small">${sum>=0?'净收':'净付'} ${money(Math.abs(sum))}</b>`)+list(rows.map(([o,i])=>btn('friend',`<span class="flex wrap">${esc(o.title)}${o.basis?'<small>'+esc(o.basis)+'</small>':''}</span><span class="money ${o.remain>0?'positive':'negative'}">${o.remain>0?'收':'付'} ${money(Math.abs(o.remain))}</span>${ic('next')}`,'item',i)).join(''));
+   return title(esc(n),`<b class="small">${sum>=0?'净收':'净付'} ${money(Math.abs(sum))}</b>`)+list(rows.map(([o,i])=>btn('friend',`<span class="flex wrap">${esc(o.title)}${o.basis?'<small>'+esc(o.basis)+'</small>':''}</span><span class="money ${o.remain>0?'positive':'negative'}">${o.remain>0?'收':'付'} ${money(L.payable(o,o.ccy),o.ccy)}${o.ccy&&o.ccy!=='CNY'?'<small>折合 '+money(Math.abs(o.remain))+'</small>':''}</span>${ic('next')}`,'item',i)).join(''));
  }).join('')||empty('没有未结往来'));
 }
 function checkBalances(record){
@@ -273,6 +273,10 @@ function edit(){
  const regular=['收入','支出'].includes(r.type),accrual=regular&&r.basis==='权责发生';
  const xy=r.type==='闲鱼到账',fr=r.type.startsWith('往来'),split=L.splitTypes.includes(r.type);
  const acc=m.accounts.find(x=>x.n===r.account);
+ const claim=fr&&m.friends.find(x=>x.id===r.target);
+ const unit=xy?'CNY':r.ccy||acc?.ccy||(claim&&!claim.paidInCny?claim.ccy:'')||(accrual||fr?'CNY':'');
+ const choices=fr&&claim?FxUI.options.filter(([c])=>c==='CNY'&&!claim.paidInNative||c===claim.ccy&&!claim.paidInCny):FxUI.options;
+ const wallets=m.accounts.filter(a=>(!unit||a.ccy===unit)&&(!(xy||fr)||!a.debt&&a.k!=='定期存款')).map(a=>[a.n,a.n+' · '+a.ccy]);
  const o=xy&&m.orders.find(x=>x.id===r.order);
  return `<div class="card mt" data-index="${i}"><div class="spread"><h3>${draft.length>1?'第 '+(i+1)+' 笔':'交易明细'}</h3>${draft.length>1?btn('remove',ic('x')+'移除','link',i):'<span class="pill">尚未写入</span>'}</div>
  ${r.notice?note(esc(r.notice),true):''}
@@ -281,10 +285,14 @@ function edit(){
  <div class="two">${picker('类型','type',L.types,r.type)}${field('交易日期','date',r.date,'date',`max="${L.day()}"`)}</div>
  ${xy?picker('闲鱼订单','order',m.orders.map(o=>[o.id,o.id+' · '+o.title+' · '+money(o.net)]),r.order):''}
  ${o?note(esc(o.tier)+' · 实付 '+money(o.gross)+' − 手续费 '+money(o.fee)+' = 预计 '+money(o.net)+'。填实收额，不再扣费。'):''}
- ${fr?picker('结算项目','target',m.friends.filter(f=>(f.remain>0)===(r.type==='往来收款')).map(f=>[f.id,f.person+' · '+f.title+' · '+money(Math.abs(f.remain))]),r.target):''}
- ${accrual?field('往来对象','person',r.person,'text','maxlength="40" placeholder="对方昵称或机构"'):picker(L.positive.includes(r.type)?'收款账户':'扣款账户','account',xy||fr?LocalBook.wallets(m):accts,r.account,'选择实际收付款账户')}
- ${['转账','还款'].includes(r.type)?picker('转入账户','target',accts.filter(([n])=>n!==r.account),r.target):''}
- ${field((xy?'实际收到':fr?'本次结算金额':'金额')+' · '+(accrual?'CNY':acc?esc(acc.ccy):'原币'),'amount',r.amount,'text','inputmode="decimal" maxlength="13" placeholder="0.00"')}
+ ${fr?picker('结算项目','target',m.friends.filter(f=>(f.remain>0)===(r.type==='往来收款')).map(f=>[f.id,f.person+' · '+f.title+' · '+money(L.payable(f,f.ccy),f.ccy)]),r.target):''}
+ ${accrual?field('往来对象','person',r.person,'text','maxlength="40" placeholder="对方昵称或机构"'):''}
+ <div class="${xy?'':'two'}">${xy?'':picker(fr?'结算币种':'币种','ccy',choices,unit,accrual||fr?'请选择':'跟随账户')}
+ ${field((xy?'实际收到':fr?'本次结算':'金额')+' · '+esc(unit||'原币'),'amount',r.amount,'text',['JPY','KRW'].includes(unit)?'inputmode="numeric" maxlength="10" placeholder="整数"':'inputmode="decimal" maxlength="13" placeholder="0.00"')}</div>
+ ${accrual?'':picker(L.positive.includes(r.type)?'收款账户':'扣款账户','account',wallets,r.account,'选择实际收付款账户')}
+ ${!accrual&&unit&&!wallets.length?btn('local-account',ic('plus')+'添加 '+unit+' 账户','soft mt full',unit):''}
+ ${['转账','还款'].includes(r.type)?picker('转入账户','target',accts.filter(([n,c])=>n!==r.account&&(!unit||c.endsWith(' · '+unit))),r.target):FxUI.panel(r,unit,acc)}
+ ${claim?.ccy&&claim.ccy!=='CNY'?note('项目还剩 '+money(claim.nativeRemain,claim.ccy)+'，按原约定折合 '+money(Math.abs(claim.remain))+'。结算按项目原汇率冲减待结款。'):''}
  ${split?field(r.type==='指定分摊'?'朋友各自金额 · 余款归自己':r.type==='AA'?'朋友昵称 · 加上自己均摊':'朋友昵称 · 只在朋友间均摊','split',r.split,'text',`placeholder="${r.type==='指定分摊'?'甲=80、乙=120':'甲、乙'}"`):''}
  ${categoryPicker(r,i)}
   ${xy?'':field('项目或备注'+(split||accrual?' · 必填':''),'memo',r.memo,'text','maxlength="200" placeholder="如晚餐、演出票"')}</div>`;
@@ -311,6 +319,8 @@ function standardPreview(){
  <div class="total">${money(last.net)}</div><small>本次变化 ${signed(L.round(last.net-first.net))}　共 ${review.results.length} 条流水</small></div>${tear}
  <div class="ticketBody">${slot('写入前',num(first.net))}${slot(review.results.some(q=>q.r.accrual||q.r.basis)?'现金变化':'个人净收支',signed(L.round(review.results.some(q=>q.r.accrual||q.r.basis)?last.cash-first.cash:review.results.reduce((a,q)=>a+q.r.net,0))))}</div></div>`+
  review.results.map(({r,feedback,mine})=>`<div class="card mt"><div class="spread"><h3>${esc(r.type)} · ${esc(r.date)}</h3><b>${num(r.amount,r.ccy)}</b></div><p class="hint wrap">${esc(labelOf(r))} · ${esc(r.memo||r.account)}</p>
+ ${r.ccy!=='CNY'&&r.bookFx&&!['转账','还款'].includes(r.type)?slot('折算依据',FxUI.label(r))+slot('折合人民币',num(L.round(r.amount*r.bookFx)))+(r.settledCny?slot('冲减往来',num(r.settledCny)):''):''}
+ ${r.ccy!=='CNY'&&!r.basis&&r.bookFx&&Math.abs(Market.activeFX(m,m.accounts.find(a=>a.n===r.account))-r.bookFx)>1e-9?note('本笔折合金额按所选汇率固定。账户余额保留原币，净资产按账户估值汇率计算。'):''}
  ${r.basis?note('权责发生 · 只登记'+r.account+'，现金余额不变。'):r.accrual?note('结算往来，只在收付流水中计入本次金额。'):''}
   ${L.splitTypes.includes(r.type)?slot('自己承担',num(mine,r.ccy)):''}
  ${feedback.map(([t,a,b,c])=>slot(esc(t),`<em>${money(a,c)} →</em> ${money(b,c)}`)).join('')}</div>`).join('')+
@@ -336,7 +346,7 @@ function markPage(){
  return head('手动核对市值')+`<div class="card"><h2>${esc(p.product)}</h2>${slot('上次持仓金额',num(p.value,p.ccy))}${markDraft?slot('新持仓金额',num(markDraft.value,p.ccy))+slot('估值变动',signed(L.round(markDraft.value-p.value),p.ccy))+slot('估值日',esc(markDraft.date)):`<label>持仓金额（${esc(p.ccy)}）<input inputmode="decimal" id="markInput" placeholder="原币总金额"></label><label>估值日<input type="date" id="markDate" value="${L.day()}" max="${L.day()}"></label>`}</div>`+note('填写持仓总市值。只改估值，不计收支。若有买入、卖出或分红请另行核对，避免重复计入。')+(markDraft?rowActions('editMark','confirmMark','确认更新'):btn('previewMark','预览变动','primary full mt'));
 }
 let versionState='',availableTag='';
-const currentVersion=()=>typeof App.version==='function'?App.version():'1.6.2';
+const currentVersion=()=>typeof App.version==='function'?App.version():'1.6.3';
 function updatePanel(){
  if(typeof App.updatePage!=='function')return '';
  const v=esc(currentVersion());
@@ -446,6 +456,7 @@ function act(a,d,button=null){
  if(LocalUI.actLocal(a,d))return;
  switch(a){
  case 'back':return back();
+ case 'fxChoice':return FxUI.choose(d,button);
  case 'bankCard':bankIndex=+d;return goto('bankCard');
  case 'saveCard':return saveCard();
  case 'latestRelease':return App.updatePage();
@@ -532,7 +543,7 @@ function act(a,d,button=null){
    const idx=+button.closest('[data-index]').dataset.index;
    const r=draft[idx];
    if((r.basis||bases[0])===d)return;
-   edited=true;r.basis=d;r.account='';return goto('edit',false);
+   edited=true;r.basis=d;r.ccy=r.ccy||m.accounts.find(a=>a.n===r.account)?.ccy||'';r.account='';return goto('edit',false);
  }
  case 'detail':fromFlow=page==='history';chosen=+d;return goto('detail');
  case 'parse':homeText=$('#entry').value;return parse(homeText);
@@ -559,7 +570,7 @@ function act(a,d,button=null){
  }
  case 'peers':case 'sales':mode=a==='peers'?'friends':'sales';return goto('friends');
  case 'friend':{
-   const f=m.friends[+d];return start([{type:f.remain>0?'往来收款':'往来付款',target:f.id,amount:Math.abs(f.remain),memo:f.title}]);
+   const f=m.friends[+d];return start([{type:f.remain>0?'往来收款':'往来付款',target:f.id,ccy:f.paidInCny?'CNY':f.ccy||'CNY',amount:L.payable(f,f.paidInCny?'CNY':f.ccy),memo:f.title}]);
  }
  case 'order':{
    const o=m.orders[+d];return start([{type:'闲鱼到账',account:o.account,amount:o.net,order:o.id,memo:o.title}]);
@@ -577,7 +588,7 @@ document.addEventListener('click',e=>{
  try{act(b.dataset.act,b.dataset.id,b)}catch(err){toast(err.message)}
 });
 document.addEventListener('input',e=>{
- const el=e.target;Sales.input(el);if(el.dataset.k)edited=true;
+ const el=e.target;Sales.input(el);FxUI.input(el);if(el.dataset.k)edited=true;
  if(el.id==='entry'){homeText=el.value;resizeEntry()}
  if(el.id==='search'){term=el.value;limit=50;$('#matches').innerHTML=historyRows()}
  if(el.dataset.k&&el.tagName!=='SELECT')draft[+el.closest('[data-index]').dataset.index][el.dataset.k]=el.value;
@@ -592,9 +603,30 @@ document.addEventListener('change',e=>{
     if(box)box.outerHTML=categoryPicker(r,+el.closest('[data-index]').dataset.index);
  }
  if(el.tagName!=='SELECT')return;
+ if(k==='ccy'){
+   FxUI.reset(r);
+   if(!r.ccy&&(r.type.startsWith('往来')||r.basis==='权责发生')){
+     const f=m.friends.find(x=>x.id===r.target);
+     r.ccy=f?.paidInNative?f.ccy:'CNY';
+   }
+   if(r.ccy&&m.accounts.find(x=>x.n===r.account)?.ccy!==r.ccy)r.account='';
+   if(['转账','还款'].includes(r.type)&&m.accounts.find(x=>x.n===r.target)?.ccy!==r.ccy)r.target='';
+   if(r.type.startsWith('往来')){
+     const f=m.friends.find(x=>x.id===r.target);
+     if(f)r.amount=L.payable(f,r.ccy||'CNY');
+   }
+   if(!r.ccy)r.account='';
+ }
+ if(k==='account'){
+   const c=m.accounts.find(x=>x.n===r.account)?.ccy;
+   if(c&&r.ccy!==c){FxUI.reset(r);r.ccy=c}
+   if(['转账','还款'].includes(r.type)&&m.accounts.find(x=>x.n===r.target)?.ccy!==c)r.target='';
+ }
+ if(k==='type'&&['转账','还款'].includes(r.type))FxUI.reset(r);
+ if(k==='type'&&(r.type==='闲鱼到账'||r.type.startsWith('往来'))){r.ccy='CNY';r.account='';FxUI.reset(r)}
  if(k==='type'){if(!['收入','支出'].includes(r.type))delete r.basis;r.target='';r.order='';r.split='';if(r.type==='闲鱼到账')r.account=LocalBook.wallets(m)[0]||''}
  if(k==='order'){const o=m.orders.find(x=>x.id===r.order);if(o){r.amount=o.net;r.memo=o.title;r.account=o.account}}
- if(k==='target'&&r.type.startsWith('往来')){const f=m.friends.find(x=>x.id===r.target);if(f){r.amount=Math.abs(f.remain);r.memo=f.title}}
+ if(k==='target'&&r.type.startsWith('往来')){const f=m.friends.find(x=>x.id===r.target);if(f){FxUI.reset(r);r.ccy=f.paidInCny?'CNY':f.ccy||'CNY';if(m.accounts.find(a=>a.n===r.account)?.ccy!==r.ccy)r.account='';r.amount=L.payable(f,r.ccy);r.memo=f.title}}
  if(k==='type'&&!r._fixed)setSuggestion(r,original);
  goto('edit',false);
 });

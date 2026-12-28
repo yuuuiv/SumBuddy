@@ -143,7 +143,16 @@ const Market=(()=>{
   if(!total||+total[1]!==rnd(t.q*+match[3]))throw Error('份额乘净值与截图总额不符，请手动核对');
   return {g,preview:mark(d,t,match[3],date,today)};
  }
- return {inspect,request,provider,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
+ // A one-off quote belongs to the open draft, not to the portfolio.
+ function quote(raw,c,now=Date.now()){
+   const lines=String(raw).trim().split('\n').map(x=>x.trim().split('|')).filter(row=>row[0]===c);
+   if(!fx.includes(c)||lines.length!==1||lines[0].length!==4)return null;
+   const [,spot,cash,at]=lines[0];
+   if(!validPrice(+spot)||!validPrice(+cash)||!validAt(at)||at.length!==19||
+     at>fmt(now+300000)||at<fmt(now-7*86400000))return null;
+   return {rate:rnd(+spot/100,1e9),at};
+ }
+ return {quote,inspect,request,provider,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
 })();
 if(typeof module!=='undefined')module.exports=Market;
 

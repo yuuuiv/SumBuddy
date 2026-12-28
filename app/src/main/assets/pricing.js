@@ -1,6 +1,7 @@
 'use strict';
 const Pricing=(()=>{
  const interval=15*60000,retry=2*60000;
+ let pendingFx=null;
  let until=0,active=null,waiting=null,report=null,message='',basis=null;
  const enabled=()=>!!db&&!db.demo&&SheetUI.enabled()&&typeof App.quotes==='function';
  const hasData=()=>{const q=Market.request(db);return !!(q.symbols||q.disclosures||q.currencies.length)};
@@ -13,7 +14,7 @@ const Pricing=(()=>{
  }
  function reset(){
   if(active)active.ignored=true;
-  waiting=null;basis=null;until=0;report=null;message='';
+  waiting=null;pendingFx=null;basis=null;until=0;report=null;message='';
  }
  function check(manual=false){
   if(!safe()||!enabled())return;
@@ -32,7 +33,7 @@ const Pricing=(()=>{
    }
    until=0;
   }
-  if(active||(!manual&&db.autoPrices===false))return;
+  if(active||pendingFx||(!manual&&db.autoPrices===false))return;
   const req=Market.request(db),id=JSON.stringify(req);
   const changed=basis!==null&&basis!==id;
   if(basis!==id){basis=id;until=0;report=null;message=''}
@@ -40,17 +41,37 @@ const Pricing=(()=>{
   const age=now-db.marketChecked;
   if(!manual&&(now<until&&until-now<=interval||!changed&&!until&&age>=0&&age<interval))return;
   if(manual&&until-now>interval-5000&&until-now<=interval)return toast('刚刚查询过，请稍后再试');
-  const task={snapshot:db,started:now};
+  const task={snapshot:db,started:now,bank:!!req.currencies.length};
   active=task;until=now+interval;message='';
   try{
    if(!App.quotes(req.symbols,req.disclosures,!!req.currencies.length))throw Error();
    if(page==='quotes'||page==='assets')updateView();
   }catch(e){active=null;until=now+retry;message='暂时无法联网，已保留原估值';updateView()}
  }
+ function requestFx(c,done){
+   if(!enabled())throw Error('当前无法联网查询，请选择其他汇率');
+   if(pendingFx){pendingFx.jobs.push({c,done});return}
+   const req={jobs:[{c,done}]};
+   pendingFx=req;
+   if(!active)startFx(req);
+   setTimeout(()=>{if(pendingFx===req)finishFx(req,'')},35000);
+ }
+ function startFx(req){
+   try{if(App.quotes('','',true))return}catch(_){}
+   finishFx(req,'');
+ }
+ function finishFx(req,raw){
+   pendingFx=null;
+   for(const {c,done} of req.jobs)done(Market.quote(raw,c));
+ }
  function receive(key,raw){
   if(key==='foreground'){setTimeout(check,60);return true}
   if(key!=='prices')return false;
-  const task=active;active=null;
+  const task=active,req=pendingFx;active=null;
+  if(req){
+    if(task&&!task.bank)startFx(req);
+    else finishFx(req,raw);
+  }
   if(task&&!task.ignored)waiting={...task,raw};
   check();return true;
  }
@@ -101,5 +122,5 @@ const Pricing=(()=>{
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(check,100)});
  if(typeof setInterval==='function')setInterval(check,60000);
- return {check,receive,act,reset,summary,panel,line,fxLine};
+ return {requestFx,check,receive,act,reset,summary,panel,line,fxLine};
 })();

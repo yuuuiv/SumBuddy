@@ -127,3 +127,13 @@ svg.sbMark{stroke:none}
 .cardDigits{font-family:var(--num);font-variant-numeric:tabular-nums;letter-spacing:.25px}
 .accountRow .cardDigits{grid-column:1 / -1;overflow-wrap:anywhere}
 .xyRow .spread small{overflow-wrap:anywhere}
+
+.fxPanel{padding:11px 0 2px}
+.fxModes{display:flex;gap:3px;padding:3px;background:var(--tint);border-radius:14px}
+.fxModes button{flex:1 1 auto;font-size:12px;padding:0 3px;color:var(--muted);min-height:38px;line-height:1.2;border-radius:11px}
+.fxModes button[aria-pressed=true]{background:var(--blue);color:#fff}
+.fxStatus{line-height:1.6;font-variant-numeric:tabular-nums}
+@media(max-width:355px){.fxModes{display:grid;grid-template-columns:1fr 1fr}}
+
+.fxApprove{display:flex;align-items:center;gap:10px;margin:12px 0;padding:13px;background:var(--tint);border-radius:14px;font-size:14px;line-height:1.5}
+.fxApprove input{flex:0 0 20px;width:20px;height:20px;accent-color:var(--blue)}

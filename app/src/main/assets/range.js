@@ -34,7 +34,7 @@ const Period=(()=>{
    if(r.accrual){
      if(accrual)return null;
      const src=byId.get(r.accrual);
-     return {...r,category:src?.category||r.category,net:r.type==='往来收款'?r.amount:-r.amount};
+     return {...r,category:src?.category||r.category,net:(r.type==='往来收款'?1:-1)*Math.round(r.amount*(r.bookFx||1)*100+1e-8)/100};
    }
    if(!accrual)return r;
    const id=xyId(r);

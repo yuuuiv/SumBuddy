@@ -96,7 +96,7 @@ function parse(text,m,fromImage=false){
  const currency=/美元|美金|USD/i.test(s)?'USD':/日元|日币|JPY/i.test(s)?'JPY':/港币|港元|HKD/i.test(s)?'HKD':/韩元|KRW/i.test(s)?'KRW':'';
  if(currency&&acc&&m.accounts.find(a=>a.n===acc)?.ccy!==currency){acc='';warnings.push('币种与账户不一致，请选择实际扣款账户')}
  if(type==='指定分摊'&&memo.length>40)memo='指定分摊 · '+date.slice(5);
- return [{...row(),notice:warnings.join('。')}];
+ return [{...row(),...(currency&&type!=='闲鱼到账'?{ccy:currency}:{}),notice:warnings.join('。')}];
 }
 return {parse,account};
 })();

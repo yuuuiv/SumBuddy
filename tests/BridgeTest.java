@@ -48,12 +48,49 @@ final class BridgeTest {
             ok(start.getInt("columnIndex")==new int[]{0,6,15}[i]);
             ok(write.getJSONArray("rows").getJSONObject(0).getJSONArray("values").length()==new int[]{2,2,3}[i]);
         }
+        // Synthetic template. A JPY settlement touches only its posting and the matching clearance formula.
+        JSONObject fxGrid=new JSONObject(grid.toString());
+        JSONArray fCells=fxGrid.getJSONArray("sheets").getJSONObject(0).getJSONArray("data").getJSONObject(0)
+              .getJSONArray("rowData").getJSONObject(0).getJSONArray("values");
+        JSONArray tCells=fxGrid.getJSONArray("sheets").getJSONObject(1).getJSONArray("data").getJSONObject(0)
+              .getJSONArray("rowData").getJSONObject(0).getJSONArray("values");
+        String total="=IF(Y1270=\"\",\"\",ROUND(SUMIFS('收支流水'!$C$6:$C$1205,'收支流水'!$E$6:$E$1205,SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(Y1270,\"~\",\"~~\"),\"*\",\"~*\"),\"?\",\"~?\"),'收支流水'!$H$6:$H$1205,\"已入账\"),2))";
+        String status="=IF(OR(D39=\"往来收款\",D39=\"往来付款\"),IF(K39<>\"CNY\",\"请选择人民币账户\",\"超过待结金额\"),\"\")";
+        String rate="=IF(LEFT(P39,2)=\"L-\",S39,IF(OR(A39=\"\",K39=\"\"),\"\",IF(K39=\"CNY\",1,INDEX('收盘跟踪'!A1:C1,1,SWITCH(K39,\"USD\",1,\"HKD\",2,\"JPY\",3)))))";
+        fCells.getJSONObject(11).getJSONObject("userEnteredValue").put("formulaValue",total);
+        tCells.getJSONObject(7).getJSONObject("userEnteredValue").put("formulaValue",status);
+        tCells.getJSONObject(11).getJSONObject("userEnteredValue").put("formulaValue",rate);
+        JSONObject fxFr=new JSONObject(fr.toString()).put("ccy","JPY").put("bookFx",.04).put("amount",400)
+              .put("nativeAmount",10000).put("key",target);
+        JSONObject fxTx=new JSONObject(tx.toString()).put("ccy","JPY").put("bookFx",.041).put("amount",10000)
+              .put("projectRow",1270).put("projectUnits",10000).put("projectFx",.04);
+        JSONArray fxOps=new JSONArray().put(fxFr).put(fxTx);
+        JSONArray changed=SheetRequests.prepare(q->fxGrid,fxOps);
+        ok(changed.length()==9);
+        String serialized=changed.toString().replace("\\\"","\"");
+        ok(serialized.contains("=IF(K39=\"JPY\",0.041,\"\")")&&serialized.contains("*J1270")&&serialized.contains("请核对外币结算"));
+        for(int k=0;k<changed.length();k++){
+            JSONObject start=changed.getJSONObject(k).getJSONObject("updateCells").getJSONObject("start");
+            int col=start.getInt("columnIndex");
+            if(start.getInt("sheetId")==99)ok(col==0||col==6||col==8||col==11||col==15);
+            else ok(col==0||col==7||col==11||col==15);
+        }
+        tCells.getJSONObject(11).put("note","custom");SheetRequestsTest.refused(fxOps,fxGrid);tCells.getJSONObject(11).remove("note");
+        fxFr.put("amount",401);SheetRequestsTest.refused(fxOps,fxGrid);fxFr.put("amount",400);
+        fCells.getJSONObject(8).put("userEnteredValue",new JSONObject().put("numberValue",10000));
+        fCells.getJSONObject(9).put("userEnteredValue",new JSONObject().put("formulaValue","=4/100"))
+            .put("effectiveValue",new JSONObject().put("numberValue",.04));
+        JSONArray existing=new JSONArray().put(fxTx);
+        ok(SheetRequests.prepare(q->fxGrid,existing).length()==5);
+        fCells.getJSONObject(11).getJSONObject("userEnteredValue").put("formulaValue","=1");
+        SheetRequestsTest.refused(existing,fxGrid);
+        System.out.println("PASS: locked FX, original yen, guarded settlement formulas and unsupported template rejection");
         tx.put("type","往来付款");SheetRequestsTest.refused(ops,grid);tx.put("type","往来收款");
         fr.put("row",1269);SheetRequestsTest.refused(ops,grid);fr.put("row",1270);
         cells.getJSONObject(17).put("note","reserved");SheetRequestsTest.refused(ops,grid);
         cells.getJSONObject(17).remove("note");cells.getJSONObject(0).put("userEnteredValue",new JSONObject().put("formulaValue","=\"\""));
         SheetRequestsTest.refused(ops,grid);
-        if(args.length>0)ok(ReleaseCheck.parse(new JSONObject(java.nio.file.Files.readString(java.nio.file.Path.of(args[0])))).equals("v1.6.2"));
+        if(args.length>0)ok(ReleaseCheck.parse(new JSONObject(java.nio.file.Files.readString(java.nio.file.Path.of(args[0])))).equals("v1.6.3"));
         System.out.println("PASS: pinned release source, version ordering, link validation, exact friend and payment columns, wrong directions, unsafe rows, hidden formulas and notes");
     }
 }

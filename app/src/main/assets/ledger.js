@@ -19,6 +19,55 @@ const Ledger = (() => {
  function dateOK(s){return /^\d{4}-\d\d-\d\d$/.test(s)&&!isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s}
  function clean(s){return String(s??'').replace(/[\u0000-\u001F\u202A-\u202E\u2066-\u2069]/g,' ').trim()}
  function name(s){return clean(s)}
+ // Friends keep a signed CNY book balance. Original units are carried separately.
+ function exchange(m,ccy,manual){
+   if(ccy==='CNY')return 1;
+   requireThat(quotes().fx.includes(ccy),'请选择支持的币种');
+   const value=manual==null||manual===''?m&&quotes().activeFX(m,{ccy,n:''}):manual;
+   requireThat(+value>0&&Number.isFinite(+value)&&+value<10000,'请填写 1 '+ccy+' 折合的人民币汇率');
+   if(typeof value==='string')requireThat(/^\d{1,4}(?:\.\d{1,9})?$/.test(value.trim()),'汇率最多 9 位小数');
+   const rate=round(+value,1e9);
+   requireThat(rate>0,'请核对汇率');
+   return rate;
+ }
+ function selectedRate(d,c,input,account){
+   if(c==='CNY')return 1;
+   const mode=input.fxMode||'book';
+   if(mode==='four'){
+     requireThat(c==='JPY','4 汇只适用于日元');return .04;
+   }
+   if(mode==='live')requireThat(input.fx&&input.fxAt&&input.fxCurrency===c,'请先获取实时牌价，或选择其他汇率');
+   if(mode==='custom')requireThat(String(input.fx||'').trim(),'请先填写自定义汇率');
+   return exchange(d,c,input.fx||quotes().activeFX(d,account||{ccy:c,n:''}));
+ }
+ function denomination(ccy,original,bookFx){
+   if(!ccy||ccy==='CNY')return {};
+   const nativeAmount=amount(original,ccy);
+   requireThat(round(nativeAmount*bookFx)>0,'折合人民币不足一分，请核对汇率');
+   return {ccy,nativeAmount,nativeRemain:nativeAmount,bookFx};
+ }
+ const payable=(f,c)=>c&&c!=='CNY'&&f.ccy===c?f.nativeRemain:Math.abs(f.remain);
+ function settlePart(f,c,value){
+   const start=payable(f,c),base=Math.abs(f.remain);
+   requireThat(value<=start,'金额超过本项目剩余待结款');
+   const remaining=round(start-value,units(c));
+   if(c==='CNY'){
+     requireThat(!f.paidInNative,'此项目已按原币部分结算，请继续使用原币');
+     if(f.ccy&&f.ccy!=='CNY'){
+       f.nativeRemain=remaining?round(remaining/f.bookFx,units(f.ccy)):0;
+       f.paidInCny=true;
+     }
+     f.remain=Math.sign(f.remain)*remaining;
+     return value;
+   }
+   requireThat(!f.paidInCny,'此项目已按人民币部分结算，请继续使用人民币');
+   const total=round(f.nativeAmount*f.bookFx);
+   const next=remaining?round(total-round((f.nativeAmount-remaining)*f.bookFx)):0;
+   requireThat(next>=0&&next<base&&(!remaining||next>0),'折算后不足一分，请合并结算或核对汇率');
+   f.nativeRemain=remaining;f.paidInNative=true;
+   f.remain=Math.sign(f.remain)*next;
+   return round(base-next);
+ }
  function totals(m){
    const add=(xs,p)=>round(xs.reduce((a,x)=>a+p(x),0));
    const due=add(m.friends,x=>Math.max(0,x.remain)),owed=add(m.friends,x=>Math.max(0,-x.remain));
@@ -64,15 +113,17 @@ const Ledger = (() => {
      requireThat(r.memo&&!/[|｜]/.test(r.memo),'请填写应收或应付的项目名称，不能含竖线');
      r.account=r.type==='收入'?'应收款':'应付款';
    }
-   const acct=accrual?{ccy:'CNY'}:m.accounts.find(x=>x.n===r.account);
+   const acct=accrual?{ccy:input.ccy||'CNY'}:m.accounts.find(x=>x.n===r.account);
    requireThat(acct,'请选择实际付款或收款账户');
    requireThat(types.includes(r.type),'请选择收支类型');
    requireThat(dateOK(r.date)&&r.date>='1900-01-01'&&r.date<=day(),'请核对日期，填入真实日期且不晚于今天');
    requireThat(!acct.debt||['退款','支出','手续费','指定分摊','垫付','AA'].includes(r.type),'信用账户只记消费、分摊、退款或手续费，归还时请从付款账户操作');
    requireThat(r.memo.length<=200,'备注请缩短到 200 字以内');
+   requireThat(!input.ccy||input.ccy===acct.ccy,'币种与账户不符，请重新选择账户');
    r.ccy=acct.ccy;r.amount=amount(input.amount,r.ccy);
-   const balanceRate=accrual?1:quotes().activeFX(m,acct),rate=accrual?1:archive?(input.bookFx??m.rates[r.ccy]):balanceRate,sign=positive.includes(r.type)?1:-1;
+   const balanceRate=accrual?1:quotes().activeFX(m,acct),rate=archive?(input.bookFx??m.rates[r.ccy]):selectedRate(m,r.ccy,input,acct),sign=positive.includes(r.type)?1:-1;
    r.bookFx=rate;
+   if(r.ccy!=='CNY'&&input.fxMode){r.fxMode=input.fxMode;if(input.fxAt)r.fxAt=input.fxAt}
    r.category=clean(input.category).slice(0,40);
    requireThat(rate>0&&isFinite(rate),'缺少币种汇率');
    const isSplit=splitTypes.includes(r.type),isFriend=r.type.startsWith('往来'),isXY=r.type==='闲鱼到账';
@@ -89,10 +140,10 @@ const Ledger = (() => {
      if(a.b<0)warnings.push(a.n+' 将变为负值，请核对余额及支付账户');
    }
    if(accrual){
-     const f={id:'AC-'+id,accrual:id,basis:'权责发生 · '+r.date,person:r.person,title:r.memo,remain:sign*r.amount,date:r.date};
+     const f={id:'AC-'+id,accrual:id,basis:'权责发生 · '+r.date,person:r.person,title:r.memo,remain:sign*round(r.amount*rate),date:r.date,...denomination(r.ccy,r.amount,rate)};
      requireThat(!m.friends.some(x=>x.id===f.id),'该应收或应付已经登记');
      m.friends.push(f);
-     feedback.push([r.person+' · '+r.account,0,r.amount,'CNY']);
+     feedback.push([r.person+' · '+r.account,0,r.amount,r.ccy]);
    }else if(isSplit){
      requireThat(!m.history.some(h=>h.date===r.date&&h.memo===r.memo&&splitTypes.includes(h.type)),'同一天已用过这个分摊项目名，请区分');
      const d=distribute(r,r.ccy,rate);mine=d.mine;
@@ -103,15 +154,15 @@ const Ledger = (() => {
    }else if(isFriend){
      const f=m.friends.find(x=>x.id===r.target);
      requireThat(f&&f.remain&&Math.sign(f.remain)===sign,'请选择方向正确的未结清项目');
-     requireThat(r.ccy==='CNY'&&!acct.debt&&acct.k!=='定期存款','朋友往来请选可用的人民币账户');
-     requireThat(r.amount<=Math.abs(f.remain),'金额超过本项目剩余待结款');
+     requireThat(!acct.debt&&acct.k!=='定期存款'&&(r.ccy==='CNY'||r.ccy===f.ccy),'请选择往来原币或人民币收付款账户');
      if(f.accrual){
        requireThat(r.date>=f.date,'实际收付不能早于权责发生日');
        r.accrual=f.accrual;r.person=f.person;
      }
-     const start=Math.abs(f.remain);
-     f.remain=round(f.remain-sign*r.amount);
-     feedback.push([f.person+' · '+f.title,start,Math.abs(f.remain),'CNY']);
+     const start=payable(f,r.ccy);
+     const reduced=settlePart(f,r.ccy,r.amount);
+     if(r.ccy!=='CNY')r.settledCny=reduced;
+     feedback.push([f.person+' · '+f.title,start,payable(f,r.ccy),r.ccy]);
      if(!f.remain) {r.sheetId='FR-'+f.id;r.memo='朋友结清 · '+f.person+' · '+f.title}
      else if(!r.memo)r.memo='分次结算 · '+f.person+' · '+f.title;
      r.memo=r.memo.slice(0,200);
@@ -194,6 +245,13 @@ const Ledger = (() => {
  }
  function replay(db) {
    const m=copy({...db,batches:undefined});
+   const oldFx=new Map((m.sheet14?.raw?.[4]||[]).filter(r=>r[24]&&r[8]>0&&r[9]>0&&!r[7]&&!r[14]).map(r=>[r[24],r]));
+   for(const f of m.friends){
+     const row=oldFx.get(f.id);
+     if(!f.ccy&&row&&Number.isInteger(row[8])&&row[10]===f.remain&&round(row[8]*row[9])===Math.abs(f.remain)){
+       Object.assign(f,denomination('JPY',row[8],row[9]));
+     }
+   }
    if(m.categoryEdits?.length){
      const edited=new Map(m.categoryEdits.map(x=>[x.id,x.category]));
      for(const r of m.history)if(edited.has(r.id))r.category=edited.get(r.id);
@@ -217,6 +275,9 @@ const Ledger = (() => {
      new Set(db.localCards.map(x=>x.account)).size===db.localCards.length,'本机卡号格式有误');
    requireThat(db.accounts.length>0&&db.accounts.every(a=>a.n&&a.ccy&&Number.isFinite(a.b)&&db.rates[a.ccy]>0),'账户数据不完整');
    requireThat(db.friends.every(f=>f.person&&f.title&&f.id&&Number.isFinite(f.remain))&&db.orders.every(o=>/^\d{19}$/.test(o.id)&&Number.isFinite(o.net)&&o.title),'往来或订单信息不完整');
+   for(const f of db.friends)if(f.ccy&&f.ccy!=='CNY'){
+     requireThat(quotes().fx.includes(f.ccy)&&Number.isFinite(f.bookFx)&&f.bookFx>0&&f.nativeAmount===amount(f.nativeAmount,f.ccy)&&f.nativeRemain===f.nativeAmount&&round(f.nativeAmount*f.bookFx)===Math.abs(f.remain),'往来原币与人民币折算不符，请核对');
+   }
    for(const [rows,key] of [[db.accounts,'n'],[db.orders,'id'],[db.friends,'id'],[db.history,'id'],[db.batches,'uid']])requireThat(new Set(rows.map(x=>x[key])).size===rows.length,'备份中存在重复编号');
    if(db.customCategories!=null)requireThat(Array.isArray(db.customCategories)&&db.customCategories.length<=100&&db.customCategories.every(c=>c&&typeof c.name==='string'&&c.name.length<=40&&Array.isArray(c.words)&&c.words.every(w=>typeof w==='string'&&w.length<=24)),'自定义分类有误');
    if(db.categoryEdits!=null){
@@ -229,6 +290,6 @@ const Ledger = (() => {
  function handoff(db){
    return {format:'zhangye.changes.v1',orders:copy(db.orders.filter(o=>o.local14||o.ship14)),demo:!!db.demo,base:db.asof,fxDate:db.fxDate,generated:day(),categoryEdits:copy(db.categoryEdits||[]),batches:db.batches.map(b=>({uid:b.uid,rows:b.rows.map(r=>({id:r.id,sheetId:r.sheetId,date:r.date,account:r.account,amount:r.amount,ccy:r.ccy,type:r.type,category:r.category||"",bookFx:r.bookFx??db.rates[r.ccy],target:r.target,memo:r.memo,split:r.split,order:r.order,...(r.basis?{basis:r.basis,person:r.person}:{}),...(r.accrual?{accrual:r.accrual,person:r.person}:{})}))}))};
  }
- return {types,positive,splitTypes,grouped,transferAmount,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff};
+ return {types,positive,splitTypes,grouped,transferAmount,denomination,exchange,selectedRate,payable,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff};
 })();
 if(typeof module!=='undefined')module.exports=Ledger;

@@ -16,8 +16,8 @@ const LocalUI=(()=>{
    origin=page;kind=k;proposed=null;snapshot=db;form={};extra='';
    switch(k){
      case 'new': form={on0:true,on1:true,on2:true};break;
-     case 'account':case 'holding':form={ccy:'CNY',type:'asset'};break;
-     case 'friend':form.dir='收';break;
+     case 'account':case 'holding':form={ccy:k==='account'&&B.currencies.includes(id)?id:'CNY',type:'asset'};break;
+     case 'friend':form={dir:'收',ccy:'CNY'};break;
      case 'fx':{
        if(!B.activeCurrencies(db).includes(id))throw Error('请选择外币');
        form={ccy:id,fx:(db.priceFX||db.rates)[id],cash:(db.priceCash||db.rates)[id],date:L.day()}; break;
@@ -80,7 +80,9 @@ const LocalUI=(()=>{
  }
  function peer(){
    return `<div class="card">${select('方向','dir',[['收','别人欠我'],['付','我欠别人']])}${textBox('昵称','person','对方的名字',32)}
-    ${textBox('项目','title','如合租押金',60)}${amountBox('待结金额 · 人民币','amount')}</div>`+
+    ${textBox('项目','title','如合租押金',60)}
+    <div class="two">${select('币种','ccy',FxUI.options)}${amountBox('待结金额 · '+form.ccy,'amount',['JPY','KRW'].includes(form.ccy)?'整数':'0.00')}</div>
+    ${FxUI.panel(form,form.ccy)}</div>`+
     note('只登记已有债权或欠款，暂不动账户余额。已用 AA、垫付或分摊记录的项目无需另记。');
  }
  function order(){
@@ -133,7 +135,7 @@ const LocalUI=(()=>{
    capture();
    if(el.id.startsWith('ob-on'))$('#ob-b'+el.id.slice(5)).disabled=!el.checked;
    if(['ob-type','ob-ccy','ob-status','ob-track','ob-securityType'].includes(el.id)){
-     if(el.id==='ob-ccy'){form.fx='';form.track=false;form.symbol='';form.securityType='us'}
+     if(el.id==='ob-ccy'){FxUI.reset(form);form.fx='';form.track=false;form.symbol='';form.securityType='us'}
      if(el.id==='ob-securityType')form.symbol='';
      goto('localForm',false);
    }
@@ -161,7 +163,9 @@ const LocalUI=(()=>{
      if($('#ob-cash'))extra+=slot('现钞',localUnits((db.priceCash||db.rates)[ccy])+' → '+localUnits(notes||fx));
    }else if(kind==='friend'){
      proposed=B.addFriend(db,form,App.id());
-     extra=slot(esc(form.person)+' · '+esc(form.title),(form.dir==='收'?'应收 ':'应付 ')+money(+form.amount));
+     const f=proposed.friends[proposed.friends.length-1];
+     extra=slot(esc(form.person)+' · '+esc(form.title),(form.dir==='收'?'应收 ':'应付 ')+money(+form.amount,form.ccy))+
+       (f.ccy?slot('折算依据',FxUI.label(f))+slot('折合人民币',num(Math.abs(f.remain))):'');
    }else if(kind==='receipt'){
      const result=B.saleReceipt(db,form,App.id()),o=result.order;
      proposed=result.data;
@@ -233,5 +237,5 @@ const LocalUI=(()=>{
    if(a==='localErase'){erase();return true}
    return false;
  }
- return {onboarding,render,reviewLocal,backLocal,change,actLocal,pricePage,reset};
+ return {capture,friendDraft:()=>kind==='friend'?form:null,onboarding,render,reviewLocal,backLocal,change,actLocal,pricePage,reset};
 })();

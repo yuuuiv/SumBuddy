@@ -87,10 +87,11 @@ const LocalBook=(()=>{
  const lastRateDate=(d,c)=>d.rateDates?.[c]||(d.fxAt||d.fxDate).slice(0,10);
  function addFriend(db,x,uid){
    const d=L.copy(db),person=label(x.person,'昵称',32),title=label(x.title,'往来项目名',60);
-   const id='LOC-'+uid;
+   const id='LOC-'+uid,ccy=x.ccy||'CNY',original=L.amount(x.amount,ccy),fx=L.selectedRate(d,ccy,x);
+   ensureCurrency(d,ccy,fx);
    check(['收','付'].includes(x.dir),'请选择收付方向');
    check(!L.replay(db).friends.some(f=>f.title===title&&f.person===person&&Math.sign(f.remain)===(x.dir==='收'?1:-1)),'有同名未结项目，请核实或换个名称');
-   d.friends.push({id,person,title,remain:L.amount(x.amount)*(x.dir==='收'?1:-1)});
+   d.friends.push({id,person,title,remain:L.round(original*fx)*(x.dir==='收'?1:-1),...L.denomination(ccy,original,fx),...(ccy!=='CNY'&&x.fxMode?{fxMode:x.fxMode,fxAt:x.fxAt||''}:{})});
    return L.validate(d);
  }
  function shipping(old,x){

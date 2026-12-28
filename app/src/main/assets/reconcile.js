@@ -208,7 +208,12 @@ const Reconcile=(()=>{
    return {T,O,A,lastT,lastO,rows:raw[4],...projects(raw[4],T)};
  }
  // Keep a comparison baseline. Never write the imported archive, portfolio or account balances.
- function bind(raw){return {v:1,raw:[raw[0],raw[1],raw[2],raw[3].map(x=>x.slice(0,2)),...(raw[4]?[raw[4].map((r,i)=>i===0||r[24]||r[17]?r:[])]:[])]}}
+ function bind(raw){
+   const baseline=[raw[0],raw[1],raw[2],raw[3].map(x=>x.slice(0,2))];
+   if(raw[4])baseline[4]=raw[4].map((r,i)=>i===0||r[24]||r[17]?r:[]);
+   if(raw[5])baseline[5]=raw[5];
+   return {v:1,raw:baseline};
+ }
  function checkBase(old,remote){
    for(const [key,f] of old.F){
      const current=remote.F.get(key);
@@ -238,6 +243,7 @@ const Reconcile=(()=>{
      movements.set(name,L.round((movements.get(name)||0)+delta));
    }
    for(const op of ops){
+     if(op.kind==='sub')continue;
      if(op.kind==='friend'){
        if(op.direction==='应收'){receivable+=op.amount;net+=op.amount}
        else {payable+=op.amount;net-=op.amount}
@@ -261,7 +267,23 @@ const Reconcile=(()=>{
    });
    return {net:L.round(net),due:L.round(due),balances,...(raw[4]?{receivable:L.round(receivable),payable:L.round(payable)}:{})};
  }
- function plan(db,raw){
+ const schedules=()=>typeof module==='undefined'?SubscriptionSync:require('./sub-sync.js');
+ function plan(db,raw,options={}){
+   let p;
+   if(options.onlySubs){
+     ok(!db.demo&&db.sheet14?.v===1,'请先绑定个人账本');
+     checkBase(parse(db.sheet14.raw),parse(raw));
+     ok(raw[5],'当前表格没有「订阅计划」页，请先核对绑定的表格');
+     p={onlySubs:true,ops:[],up:[],down:[],conflicts:[],skips:[],remaining:[],impact:impact(raw,[]),raw,data:L.copy(db)};
+   }else p=ledgerPlan(db,raw);
+   if(raw[5]){
+     schedules().merge(db,raw,p,options.decisions);
+     if(p.ops.length>80)p.conflicts.push('单次最多提交 80 项，可先从自动续费页单独同步订阅');
+   }else if(db.sheet14.raw[5])p.conflicts.push('原有「订阅计划」页缺失，请检查是否被重命名');
+   else if(db.subscriptions?.length)p.skips.push('此表缺少「订阅计划」页，本次未同步订阅');
+   return p;
+ }
+ function ledgerPlan(db,raw){
    ok(!db.demo&&db.sheet14?.v===1,'请先用个人更新包补充这份账本，演示账本不能连接');
    const remote=parse(raw),base=parse(db.sheet14.raw);checkBase(base,remote);
    const d=L.copy(db),m=L.replay(db),ops=[],up=[],down=[],skips=[],conflicts=[];
@@ -400,8 +422,16 @@ const Reconcile=(()=>{
  }
  function finish(p,raw){
    ok(!p.conflicts.length,'存在冲突，不能写入');
+   if(p.raw[5])schedules().verify(p,raw);
+   if(p.onlySubs){
+     // Do not acknowledge other changes without a separate ledger preview.
+     const data=L.copy(p.data);
+     data.sheet14.raw[5]=L.copy(raw[5]);
+     return L.validate(data);
+   }
    const remote=parse(raw);checkBase(parse(p.raw),remote);
    for(const op of p.ops){
+     if(op.kind==='sub')continue;
      if(op.kind==='friend'){
        const f=remote.F.get(op.key);
        ok(f&&eqF(op,f)&&op.row===f.row,'往来回读不符 · '+op.title);
@@ -420,7 +450,7 @@ const Reconcile=(()=>{
      const v=raw[3].find(r=>r[0]===x.name)?.[2];
      ok(Number.isFinite(v)&&L.round(v)===x.next,'表格余额回读不符 · '+x.name+'。请检查公式或其他改动');
    }
-   const allowed=new Set(p.ops.map(x=>x.id));
+   const allowed=new Set(p.ops.filter(x=>x.kind!=='sub').map(x=>x.id));
    const original=parse(p.raw);
    for(const [key,f] of remote.F)ok(original.F.has(key)||allowed.has(f.id),'核验时发现新的往来，请重新同步');
    for(const k of ['T','O'])for(const [id,item] of remote[k]){

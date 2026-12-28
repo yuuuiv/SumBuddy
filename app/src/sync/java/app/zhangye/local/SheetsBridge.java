@@ -193,7 +193,7 @@ public final class SheetsBridge {
             int status=c.getResponseCode();
             if(status==401||status==403||status==404)throw new SheetSession.Rejected("无法访问指定账本。请重新选择创建个人项目的 Google 账号并允许表格读写。（"+status+"）");
             if(status==429)throw new SheetSession.Rejected("访问过于频繁，请稍后重新读取。");
-            if(status==400)throw new SheetSession.Rejected("表格未接受请求，未写入。请检查原表的栏位、保护范围及输入限制。");
+            if(status==400)throw new SheetSession.Rejected("表格未接受请求，未写入。请检查原表的栏位、保护范围及输入限制。",status);
             if(status<200||status>=300)throw new SheetSession.Problem("Google 表格暂未响应，请稍后重新核对（"+status+"）");
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] buf=new byte[8192];int size;

@@ -13,7 +13,7 @@ import org.json.*;
 final class SheetSession {
     interface Api { JSONObject send(String path,JSONObject body)throws Exception; }
     static class Problem extends IOException { Problem(String message){super(message);} }
-    static final String[] RANGES={"'收支流水'!A5:V1205","'闲鱼待收货款'!A4:P250","'闲鱼待收货款'!H2:I2","'账户计算'!A5:D52","'朋友往来'!A5:Y1705"};
+    static final String[] RANGES={"'收支流水'!A5:V1205","'闲鱼待收货款'!A4:P250","'闲鱼待收货款'!H2:I2","'账户计算'!A5:D52","'朋友往来'!A5:Y1705","'订阅计划'!A3:M503"};
     static final long MAX_AGE=10*60*1000L;
     static final String EXPIRED="预览已失效。请重新读取差异。";
     private final LongSupplier clock;
@@ -23,10 +23,21 @@ final class SheetSession {
     synchronized void dismiss(){baseline=staged=ticket=null;at=0;}
     private boolean valid(){return baseline!=null&&clock.getAsLong()-at<MAX_AGE;}
     private static JSONArray read(Api api)throws Exception{
+        try{return readRanges(api,RANGES.length);}
+        catch(Rejected ex){
+            if(ex.status!=400)throw ex;
+            // Older templates can still sync ledger rows. Never hide a malformed existing tab.
+            JSONArray tabs=api.send("?fields=sheets(properties(title))",null).getJSONArray("sheets");
+            for(int i=0;i<tabs.length();i++)
+                if("订阅计划".equals(tabs.getJSONObject(i).getJSONObject("properties").getString("title")))throw ex;
+            return readRanges(api,RANGES.length-1);
+        }
+    }
+    private static JSONArray readRanges(Api api,int count)throws Exception{
         StringBuilder q=new StringBuilder("/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER");
-        for(String range:RANGES)q.append("&ranges=").append(URLEncoder.encode(range,"UTF-8"));
+        for(int i=0;i<count;i++)q.append("&ranges=").append(URLEncoder.encode(RANGES[i],"UTF-8"));
         JSONArray values=api.send(q.toString(),null).getJSONArray("valueRanges"),out=new JSONArray();
-        if(values.length()!=RANGES.length)throw new Problem("表格返回的范围不完整，已停止同步。");
+        if(values.length()!=count)throw new Problem("表格返回的范围不完整，已停止同步。");
         for(int i=0;i<values.length();i++)out.put(values.getJSONObject(i).getJSONArray("values"));
         return out;
     }
@@ -73,5 +84,9 @@ final class SheetSession {
         }
     }
     // Explicit Google 4xx rejections are distinguishable from an unknown network result.
-    static final class Rejected extends Problem {Rejected(String s){super(s);}}
+    static final class Rejected extends Problem {
+        final int status;
+        Rejected(String s){this(s,0);}
+        Rejected(String s,int code){super(s);status=code;}
+    }
 }

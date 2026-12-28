@@ -1,3 +1,6 @@
+.subLink{display:flex;align-items:center;gap:6px;margin:0 0 12px;padding:10px 13px}
+.subLink small{font-weight:400}
+.syncChoice .two button{padding-inline:5px;font-size:14px}
 .subHome{display:flex;align-items:center;gap:8px;text-align:left;width:100%;margin-top:8px;padding:10px 13px}
 .subHome strong,.subHome small{display:block}
 .subHome strong{font-size:15px;font-weight:600}

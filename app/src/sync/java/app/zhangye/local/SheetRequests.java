@@ -5,7 +5,7 @@ import org.json.*;
 import java.io.IOException;
 
 final class SheetRequests {
-    private static final String TX="收支流水", XY="闲鱼待收货款", FR="朋友往来";
+    private static final String TX="收支流水", XY="闲鱼待收货款", FR="朋友往来", SUB="订阅计划";
     interface Read { JSONObject get(String query)throws Exception; }
     static final class Invalid extends IOException {
         Invalid(){super("目标行、订单配对或表格结构有变化，未写入。请重新核对。");}
@@ -100,10 +100,72 @@ final class SheetRequests {
             .put("destination",range(sheet,row,c,end)).put("pasteType",mode)));
     }
     private static String key(String s,int row){return s+"_"+row;}
+    private static boolean equalCell(Object a,Object b){
+        if(a instanceof Number&&b instanceof Number)
+            return Double.compare(((Number)a).doubleValue(),((Number)b).doubleValue())==0;
+        return a.equals(b);
+    }
+    // The bridge accepts exactly the thirteen literal plan columns. Keep schedule operations
+    // separate from both income/expense writes and the cash ledger's formula templates.
+    private static void subscription(JSONArray requests,int sheet,int row,JSONArray cells,
+                                     JSONArray protect,JSONObject op)throws Exception{
+        String id=op.getString("id");
+        JSONArray v=op.getJSONArray("cells"),prior=op.optJSONArray("prior");
+        check(id.matches("[a-zA-Z0-9_-]{1,90}")&&v.length()==13&&id.equals(v.get(12)));
+        check(prior==null?op.isNull("prior"):prior.length()==13&&id.equals(prior.get(12)));
+        for(int i:new int[]{0,1,3,4,6,7,10,12})check(v.get(i) instanceof String);
+        String name=v.getString(0),state=v.getString(1),cycle=v.getString(4),c=v.getString(3);
+        check(!name.trim().isEmpty()&&name.length()<=60&&v.getString(7).length()<=100&&v.getString(10).length()<=240);
+        check(Arrays.asList("续费中","待核实","已停用").contains(state));
+        check(Arrays.asList("CNY","USD","HKD","JPY","KRW","EUR","TWD","GBP","SGD","AUD","CAD").contains(c));
+        check(Arrays.asList("每周","每月","每季","每半年","每年","每 30 天","每 31 天","每 365 天","每 366 天","周期待定").contains(cycle));
+        check("是".equals(v.get(6))||"否".equals(v.get(6)));
+        if("续费中".equals(state))check(!"周期待定".equals(cycle)&&!"".equals(v.get(2))&&!"".equals(v.get(5)));
+        if(!"".equals(v.get(2))){
+            check(v.get(2) instanceof Number&&v.getDouble(2)<1e10);
+            unit(c,v.getDouble(2));
+        }
+        for(int i:new int[]{5,8,9,11})if(!"".equals(v.get(i))){
+            check(v.get(i) instanceof Number&&v.getDouble(i)==v.getInt(i)&&v.getInt(i)>0&&v.getInt(i)<=(i==11?31:109574));
+        }
+        check("".equals(v.get(5))=="".equals(v.get(11)));
+        JSONArray values=new JSONArray();
+        for(int i=0;i<13;i++){
+            writable(protect,row,i);
+            JSONObject existing=cells.optJSONObject(i);
+            Object old="";
+            if(existing!=null){
+                check(!existing.has("note")&&!existing.has("chipRuns"));
+                JSONObject raw=existing.optJSONObject("userEnteredValue");
+                if(raw!=null){
+                    check(prior!=null&&(raw.has("stringValue")||raw.has("numberValue")));
+                    old=raw.has("numberValue")?raw.get("numberValue"):raw.get("stringValue");
+                }
+                // A spill from another row can have an effective value without an input.
+                if(raw==null)check(!existing.has("effectiveValue"));
+            }
+            check(equalCell(old,prior==null?"":prior.get(i)));
+            Object x=v.get(i);
+            JSONObject cell=new JSONObject();
+            if(!"".equals(x))cell.put("userEnteredValue",new JSONObject().put(x instanceof Number?"numberValue":"stringValue",x));
+            values.put(cell);
+        }
+        if(prior==null&&row>4){
+            requests.put(new JSONObject().put("copyPaste",new JSONObject().put("source",range(sheet,4,1,13))
+                    .put("destination",range(sheet,row,1,13)).put("pasteType","PASTE_FORMAT")));
+        }
+        JSONObject update=new JSONObject().put("range",range(sheet,row,1,13)).put("fields","userEnteredValue")
+            .put("rows",new JSONArray().put(new JSONObject().put("values",values)));
+        requests.put(new JSONObject().put("updateCells",update));
+        if(prior==null||!v.get(10).equals(prior.get(10))){
+            JSONObject dim=new JSONObject().put("sheetId",sheet).put("dimension","ROWS").put("startIndex",row-1).put("endIndex",row);
+            requests.put(new JSONObject().put("autoResizeDimensions",new JSONObject().put("dimensions",dim)));
+        }
+    }
     static JSONArray prepare(Read metadata,JSONArray ops)throws Exception{
         check(ops.length()>0&&ops.length()<=80);
         // Recheck actual user-entered cells, including apparently empty formulas and notes.
-        StringBuilder query=new StringBuilder("?fields=").append(enc("sheets(properties(sheetId,title),protectedRanges(range,warningOnly),data(startRow,rowData(values(note,userEnteredValue,effectiveValue))))"));
+        StringBuilder query=new StringBuilder("?fields=").append(enc("sheets(properties(sheetId,title),protectedRanges(range,warningOnly),data(startRow,rowData(values(note,userEnteredValue,effectiveValue,chipRuns))))"));
         Map<String,JSONObject> targets=new HashMap<>();
         Set<String> unique=new HashSet<>();
         Map<Integer,JSONObject> nativePayments=new HashMap<>();
@@ -113,6 +175,11 @@ final class SheetRequests {
             check(unique.add(op.getString("id")));
             boolean friend=op.getString("kind").equals("friend");
             int row=op.getInt("row");
+            if("sub".equals(op.getString("kind"))){
+                check(row>=4&&row<=503&&targets.put(key(SUB,row),op)==null);
+                query.append("&ranges=").append(enc("'"+SUB+"'!A"+row+":M"+row));
+                continue;
+            }
             String s=tx?TX:friend?FR:XY;
             check(tx?row>=6&&row<=1205:friend?row>=1270&&row<=1705:row>=5&&row<=250);
             check(targets.put(key(s,row),op)==null);
@@ -137,7 +204,7 @@ final class SheetRequests {
             int s=p.getInt("sheetId");
             String title=p.getString("title");
             boolean tx=TX.equals(title),friend=FR.equals(title);
-            check(tx||friend||XY.equals(title));
+            check(tx||friend||XY.equals(title)||SUB.equals(title));
             JSONArray grid=sheet.getJSONArray("data"),protect=sheet.optJSONArray("protectedRanges");
             for(int j=0;j<grid.length();j++){
                 JSONObject block=grid.getJSONObject(j);
@@ -149,6 +216,11 @@ final class SheetRequests {
                 JSONArray rows=block.optJSONArray("rowData");
                 JSONArray cells=rows==null||rows.length()==0?null:rows.getJSONObject(0).optJSONArray("values");
                 if(cells==null)cells=new JSONArray();
+                if(SUB.equals(title)){
+                    check("sub".equals(kind));
+                    subscription(requests,s,row,cells,protect,op);
+                    continue;
+                }
                 if(friend&&nativePayments.containsKey(row)){
                     JSONObject txOp=nativePayments.get(row);
                     String c=currency(txOp);

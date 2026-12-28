@@ -36,7 +36,9 @@ const SubUI=(()=>{
    const verify=items.filter(x=>x.status==='verify'),off=items.filter(x=>x.status==='paused');
    const tabs={active:f.active,verify,paused:off},chunk=tabs[section];
    const add=btn('subNew',ic('plus')+' 新增');
-   const h=head('自动续费',`<div class="row">${btn('subPic',ic('img')+' 识图')}${add}</div>`);
+   const sync=typeof SheetUI!=='undefined'&&SheetUI.enabled()&&db.sheet14&&!db.demo?
+      btn('sheetSubs',ic('move')+' 同步订阅<span class="flex"></span><small>只核对订阅计划</small>'+ic('next'),'soft full mb subLink'):'';
+   const h=head('自动续费',`<div class="row">${btn('subPic',ic('img')+' 识图')}${add}</div>`)+sync;
    if(!items.length)return h+`<div class="card"><h2>下次什么时候扣款？</h2><p class="hint">填入订阅名称、金额和周期，就能提前看到要付多少钱。日期不确定可先选「待核实」。</p>${btn('subNew','添加第一项订阅','primary mt full')}</div>`;
    const totals=f.totals.map(([ccy,amount])=>`<b class="num">${fmt({ccy,amount})}</b>`).join('');
    const show=chunk.map(p=>{
@@ -67,7 +69,7 @@ const SubUI=(()=>{
      <label>下次扣款日期<input type="date" id="sd" min="1900-01-01" max="2199-12-31" value="${esc(p.next)}"></label>
      <label>权益到期日（选填，不触发扣款）<input type="date" id="sExpiry" min="1900-01-01" max="2199-12-31" value="${esc(p.expires||'')}"></label>
      <label>计划停续日（选填）<input type="date" id="sx" min="1900-01-01" max="2199-12-31" value="${esc(p.stop)}"></label>
-     <p class="hint">从停续日当天起不再预计费用。缺少金额或日期可先选「待核实」。在这里停用只影响本机预计，请到服务商处取消实际订阅。</p>
+     <p class="hint">从停续日当天起不再预计费用。缺少金额或日期可先选「待核实」。停用计划只影响预算，请到服务商处取消实际订阅。</p>
      <label class="check"><input type="checkbox" id="se" ${p.estimated?'checked':''}><span>金额或日期为估算值</span></label>
      <label>默认扣款账户<select id="sw">${accountOptions(p.account)}</select></label>
      <label>权益与扣款说明<textarea rows="3" id="st" maxlength="240" placeholder="优惠到期日、价格来源等">${esc(p.note)}</textarea></label></div>`+rowActions('back','subReview','预览计划');

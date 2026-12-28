@@ -4,14 +4,28 @@ body{overflow-x:hidden}
 .restorePair svg{width:17px;height:17px;flex-shrink:0}
 .restoreBox textarea{resize:none;line-height:1.5;overflow-wrap:anywhere;min-height:96px}
 .restoreBox .hint{line-height:1.65;margin-block:6px 14px}
-nav .selected b{position:relative;isolation:isolate}
-nav .selected b.moving{background:transparent}
-.navCursor{position:absolute;left:0;right:0;top:0;bottom:0;border-radius:inherit;z-index:-1;background:var(--tint);pointer-events:none}
+html,body{width:100%;max-width:100%;overflow-x:hidden}
+@supports (overflow:clip){html,body{overflow-x:clip}}
+nav{isolation:isolate;overflow:hidden}
+nav button{position:relative;z-index:1;min-width:0}
+nav button.selected b{background:none}
+.navCursor,.basisThumb{position:absolute;pointer-events:none;z-index:0}
+.navCursor{left:4px;width:calc((100% - 8px)/5);top:6px;bottom:7px;display:grid;justify-items:center;align-content:center;padding-bottom:17.6px}
+.navCursor:before{content:"";width:50px;height:32px;border-radius:18px;background:var(--tint)}
+.navCursor[data-at="1"]{left:calc(4px + (100% - 8px)/5)}
+.navCursor[data-at="2"]{left:calc(4px + (100% - 8px)*.4)}
+.navCursor[data-at="3"]{left:calc(4px + (100% - 8px)*.6)}
+.navCursor[data-at="4"]{left:calc(4px + (100% - 8px)*.8)}
+.tools .filterControl{min-width:84px;gap:6px;padding:0 13px;background:var(--sheet);border:1px solid var(--line);border-radius:14px;color:var(--blue);font-size:15px;font-weight:550}
+.filterControl svg{width:18px;height:18px;stroke-width:1.9}
+.tools .filterControl.engaged{background:var(--tint);border-color:var(--blue)}
+.filterControl b{display:grid;place-items:center;color:var(--cta);background:var(--blue);width:19px;height:19px;border-radius:50%;font-size:12px}
 .ticket progress{transform-origin:left center}
 @media(max-width:345px){.restorePair{gap:6px}.start .restorePair button{gap:4px;padding:7px 2px;font-size:14px}}
 @media(prefers-reduced-motion:no-preference){
  button{transition:transform .16s cubic-bezier(.2,.7,.2,1),background-color .18s}
- button:active{transform:scale(.96);transition-duration:.065s}
+ button:active{transform:scale(.985);transition-duration:.09s}
+ nav button:active,.picker button:active{transform:none}
  button.item:active,button.action:active{transform:scale(.985);background:var(--tint)}
  input,textarea,select{transition:border-color .17s,box-shadow .17s}
  details[open]>*:not(summary){animation:disclose .24s cubic-bezier(.16,.82,.28,1)}

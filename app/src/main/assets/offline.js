@@ -9,6 +9,8 @@ const LocalUI=(()=>{
  const select=(name,k,options)=>`<label>${esc(name)}<select id="ob-${k}">${options.map(v=>Array.isArray(v)?option(v[0],v[1],form[k]):option(v,v,form[k])).join('')}</select></label>`;
  const optional=(key,name)=>`<label class="check"><input type="checkbox" id="ob-${key}" ${form[key]?'checked':''}><span>${esc(name)}</span></label>`;
  const textBox=(name,k,ph,len=40)=>input(name,k,`maxlength="${len}" placeholder="${ph}" autocomplete="off"`);
+ const orderInput=()=>input('闲鱼订单号','id','inputmode="numeric" autocomplete="off" placeholder="可粘贴 19 位订单编号"')+
+   (!form.id&&kind==='receipt'?note('未读全订单编号，请从闲鱼复制 19 位订单号。',true):'');
  const ccyNames={CNY:'人民币',USD:'美元',JPY:'日元',HKD:'港币',KRW:'韩元'};
  function begin(k,id=''){
    origin=page;kind=k;proposed=null;snapshot=db;form={};extra='';
@@ -84,7 +86,7 @@ const LocalUI=(()=>{
  function order(){
    const choices=B.wallets(db);
    if(!choices.length)return note('请先在「资产」添加一个可以收款的人民币账户。');
-   return (form.reminder?note(esc(form.reminder),true):'')+`<div class="card">${textBox('闲鱼订单号','id','19 位数字',19)}${textBox('商品名称','title','填一个方便核对的简称',60)}
+   return (form.reminder?note(esc(form.reminder),true):'')+`<div class="card">${orderInput()}${textBox('商品名称','title','填一个方便核对的简称',60)}
      <div class="two">${amountBox('商品单价','unit')}${input('数量','qty','inputmode="numeric" maxlength="4"')}</div>
      ${amountBox('买家实付总额 · 可改含运费金额','amount')}
      ${input('下单时间（选填）','when','type="datetime-local" step="1"')}<div class="two">${select('手续费','tier',[['普通','普通 0.6%'],['无忧卖','无忧卖 1.6%']])}
@@ -101,7 +103,7 @@ const LocalUI=(()=>{
      input('到账日期','paidOn','type="date" max="'+L.day()+'"')+
      (form.completed?slot('成交时间',esc(form.completed.replace('T',' '))):note('没有读到成交时间，暂填今天，请核对。',true))+
      '</div>'+note('已将「预估到手」填为实收，不再扣费。确认后只记一笔收入。')+
-     title('订单详情')+'<div class="card">'+textBox('闲鱼订单号','id','19 位数字',19)+
+     title('订单详情')+'<div class="card">'+orderInput()+
      (known?slot('匹配商品',esc(form.title)):textBox('商品名称','title','填写订单简称',60))+
      '<div class="two">'+amountBox('单价','unit')+input('数量','qty','inputmode="numeric" maxlength="4"')+'</div>'+
      amountBox('买家实付总额','amount')+
@@ -185,7 +187,7 @@ const LocalUI=(()=>{
      rowActions('back','localCommit',kind==='new'?'确认建账':kind==='receipt'?'确认到账':'确认保存');
  }
  function reset(){
-   clearDraft();pending=[];mode='friends';range=Period.empty();rangeOpen=false;showCategoryTotals=false;bulkSuggestions=[];term='';markDraft=null;chosen=null;edited=false;limit=50;patchOnly=false;pair='';
+   Navigation.clear();clearDraft();pending=[];mode='friends';range=Period.empty();rangeOpen=false;showCategoryTotals=false;bulkSuggestions=[];term='';markDraft=null;chosen=null;edited=false;limit=50;patchOnly=false;pair='';
  }
  function finish(){
    checkAck();
@@ -193,8 +195,9 @@ const LocalUI=(()=>{
    persist(proposed);
    const create=kind==='new';
    if(create){reset();App.ready()}
+   const status=kind==='receipt'?'已到账':kind==='order'?'全部':'';
    previous=create?'home':origin;
-   discard();goto(previous);toast(create?'账本已创建，可以记第一笔了':'已保存到本机');
+   discard();if(status)Sales.saved(status);else goto(previous);toast(create?'账本已创建，可以记第一笔了':'已保存到本机');
  }
  function erase(){
    checkAck();
@@ -205,7 +208,7 @@ const LocalUI=(()=>{
  function discard(){form={};extra='';proposed=snapshot=null;kind=''}
  function backLocal(){
    if(page==='localReview'){proposed=null;extra='';goto('localForm');return true}
-   if(page==='localForm'){discard();goto(origin);return true}
+   if(page==='localForm'){discard();goto(Navigation.previous(origin));return true}
    return false;
  }
  function pricePage(){

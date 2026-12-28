@@ -8,7 +8,7 @@ const paths={
  peers:'M9 4a4 4 0 1 0 .01 8A4 4 0 0 0 9 4M2 20v-2a5 5 0 0 1 5-4h4a5 5 0 0 1 5 4v2M16 4a4 4 0 0 1 0 8m2 2q4 1 4 6',
  asset:'M20 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15v12H5a2 2 0 0 1-2-2V6M21 12h-5a2 2 0 0 0 0 4h5z',
  set:'M10.5 2.5h3q.65 0 .82.65l.39 1.5 1.8 1.04 1.5-.44q.65-.2.98.37l1.5 2.6q.33.56-.15 1.03L19.2 10.4v3.2l1.14 1.15q.48.47.15 1.03l-1.5 2.6q-.33.57-.98.37l-1.5-.44-1.8 1.04-.39 1.5q-.17.65-.82.65h-3q-.65 0-.82-.65l-.39-1.5-1.8-1.04-1.5.44q-.65.2-.98-.37l-1.5-2.6q-.33-.56.15-1.03L4.8 13.6v-3.2L3.66 9.25q-.48-.47-.15-1.03l1.5-2.6q.33-.57.98-.37l1.5.44 1.8-1.04.39-1.5q.17-.65.82-.65Z M15.25 12a3.25 3.25 0 1 0-6.5 0 3.25 3.25 0 1 0 6.5 0Z',
- sliders:'M3 6h4m5 0h9M3 18h10m5 0h3M9 3a3 3 0 1 0 .1 6A3 3 0 0 0 9 3M16 15a3 3 0 1 0 .1 6A3 3 0 0 0 16 15',
+ funnel:'M4.1 4.5h15.8c.85 0 1.27 1.02.69 1.64L14 13.1v4.45c0 .35-.18.67-.47.85l-2.5 1.55c-.5.31-1.14-.05-1.14-.64V13.1L3.41 6.14c-.58-.62-.16-1.64.69-1.64Z',
  img:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2zM3 17l5-5 4 4 4-5 5 5M15 7h.1',
  next:'M9 5l7 7-7 7',back:'M20 12H4m7 7-7-7 7-7',in:'M19 5 5 19M5 6v13h13',out:'M5 19 19 5M6 5h13v13',
  move:'M3 7h17l-4-4M21 17H4l4 4',check:'M4 12l5 5L20 6',lock:'M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2M8 10V7a4 4 0 1 1 8 0v3M12 14v3',
@@ -35,14 +35,52 @@ const rowActions=(back,go,text)=>`<div class="bar">${btn(back,'返回','soft')}$
 const dt=s=>s===L.day()?'今天':s===L.day(-1)?'昨天':esc(s);
 function toast(s){const el=$('#toast');clearTimeout(timer);el.hidden=!s;el.textContent=s;if(s)Motion.toast(el);timer=setTimeout(()=>el.hidden=true,3800)}
 const pages=[['home','pen','记账'],['history','list','流水'],['friends','peers','往来'],['assets','asset','资产'],['settings','set','设置']];
-function goto(p,top=true){
+// Navigation state never enters the ledger. Cache positions, not form data.
+const Navigation=(()=>{
+ const stack=[],tabs=new Map();
+ let active=false;
+ const root=p=>pages.some(([name])=>p===name);
+ function remember(){
+  const expanded=Array.from(document.querySelectorAll('#view details'),(x,i)=>x.open?i:-1).filter(i=>i>=0);
+  return {page,y:window.scrollY||0,expanded,mode,sales:page==='friends'?Sales.location():null};
+ }
+ function enter(to,tabClick,forward){
+  if(!active){active=true;return null}
+  if(page===to)return null;
+  const frame=remember();
+  if(root(page))tabs.set(page,frame);
+  const index=stack.findIndex(entry=>entry.page===to);
+  let restore=null;
+  if(forward&&root(page)&&root(to)){
+    if(index>=0)stack.splice(index,1);
+    stack.push(frame);
+  }else if(index>=0)restore=stack.splice(index)[0];
+  else if(root(to)){
+    while(stack.length&&!root(stack[stack.length-1].page))stack.pop();
+    if(root(page))stack.push(frame);
+    restore=tabs.get(to);
+  }else stack.push(frame);
+  if(to==='friends'&&!forward&&restore&&(tabClick||!root(page))){
+    mode=restore.mode;Sales.restoreLocation(restore.sales);
+  }
+  return restore;
+ }
+ function previous(fallback,exclude=[]){
+  for(let i=stack.length-1;i>=0;i--)if(!exclude.includes(stack[i].page))return stack[i].page;
+  return fallback;
+ }
+ function clear(){stack.length=0;tabs.clear();active=false}
+ return {enter,previous,clear};
+})();
+function goto(p,top=true,tabClick=false,forward=false){
  if(!db&&!['unlock','historyCode','import','restore','localForm','localReview'].includes(p))p='unlock';
+ const point=Navigation.enter(p,tabClick,forward);
  const prior=Motion.capture(page,p);
  page=p;if(db&&!m)m=L.replay(db);
  const tab=pages.find(a=>a[0]===p);
- nav.innerHTML=tab?pages.map(([k,i,t])=>btn('tab',`<b>${ic(i)}</b>${t}`,k===p?'selected':'',k)).join(''):'';
+ nav.innerHTML=tab?`<i class="navCursor" data-at="${pages.indexOf(tab)}" aria-hidden="true"></i>`+pages.map(([k,i,t])=>btn('tab',`<b>${ic(i)}</b>${t}`,k===p?'selected':'',k)).join(''):'';
  view.className=tab?'':'solo';
- let html=({home,sheet:SheetUI.panel,xyShip:Sales.shipment,xyChoose:Sales.choose,subs:SubUI.overview,subEditor:SubUI.editor,subPlan:SubUI.planReview,subPayment:SubUI.payment,subReceipt:SubUI.payReview,history:historyPage,friends,assets,settings,edit,review:preview,detail,unlock,restore,historyCode:Restore.entry,import:unlock,backup,export:outbox,undo,ai:inbox,quotes:LocalUI.pricePage,localForm:LocalUI.render,localReview:LocalUI.reviewLocal,mark:markPage,categories:categorySettings,catEditor:editCategory,oneCat:singleCategory,oldCats:recommendPage,leave})[p]();
+ let html=({home,bankCard,sheet:SheetUI.panel,sheetLink:SheetUI.panel,xyShip:Sales.shipment,xyChoose:Sales.choose,subs:SubUI.overview,subEditor:SubUI.editor,subPlan:SubUI.planReview,subPayment:SubUI.payment,subReceipt:SubUI.payReview,history:historyPage,friends,assets,settings,edit,review:preview,detail,unlock,restore,historyCode:Restore.entry,import:unlock,backup,export:outbox,undo,ai:inbox,quotes:LocalUI.pricePage,localForm:LocalUI.render,localReview:LocalUI.reviewLocal,mark:markPage,markPreview:markPage,categories:categorySettings,catEditor:editCategory,oneCat:singleCategory,oldCats:recommendPage,leave})[p]();
  if(tab){
    const count=pending.length;
    html=`<header>${p==='home'?brand:`<h1>${tab[2]}</h1>`}${count?btn('read','待看草稿 '+count+ic('next'),'pill'):db.demo?'<span class="pill">演示账本</span>':seal}</header>`+html;
@@ -54,9 +92,17 @@ function goto(p,top=true){
     const shell=document.createElement('span'),show=document.createElement('span');shell.className='calendar';show.setAttribute('aria-hidden','true');show.className='dateText';
     const paint=()=>show.textContent=input.value||(input.id==='sd'?'日期未定':'不限');paint();input.parentNode.insertBefore(shell,input);shell.append(input,show);input.addEventListener('input',paint);input.addEventListener('change',paint);
   });
-  if(top)window.scrollTo({top:0,left:0,behavior:'instant'});
+  if(p==='mark'&&!markDraft&&markEntry&&$('#markInput')){
+    $('#markInput').value=markEntry.price;$('#markDate').value=markEntry.date;
+    $('#markDate').dispatchEvent(new Event('input'));
+ }
+ if(point){
+    const details=document.querySelectorAll('#view details');
+    for(const i of point.expanded)if(details[i])details[i].open=true;
+    window.scrollTo({top:point.y,left:0,behavior:'instant'});
+  }else if(top)window.scrollTo({top:0,left:0,behavior:'instant'});
  if(p==='settings')size();
- Motion.show(prior,p);
+ Motion.show(point&&!tabClick?null:prior,p);
  if([`assets`,`home`,`quotes`].includes(p))setTimeout(Pricing.check,50);
 }
 function unlock(){return page==='import'?Restore.password():LocalUI.onboarding()}
@@ -73,10 +119,22 @@ function restore(){
  (db?note('导入会替换整个本机账本，未备份的本机改动将丢失。请先保存加密备份。',true)+check('我已核对，允许替换本机账本'):note('资产估值以快照日期为准。设备断网时可以正常记账。'))+rowActions('cancelImport','restore','确认导入');
 }
 function check(s){return `<label class="check"><input type="checkbox" id="ack"><span>${s}</span></label>`}
+const receivedLabel=t=>t.amount==null?'转入额待核对':signed(t.amount,t.ccy);
+const flowMemo=r=>r.order&&r.memo?.startsWith('闲鱼 · ')?r.memo.replace(/^闲鱼 · \d+ · /,'闲鱼 · '+r.order+' · '):r.memo||r.type;
+function transferDetail(r){
+ const t=r.incoming;
+ return `<div class="transferDetail"><div><small>转出 · ${esc(r.account)}</small><strong>−${money(r.amount,r.ccy)}</strong></div>
+ <div><small>转入 · ${esc(t.account)}</small><strong>${receivedLabel(t)}</strong></div></div>`;
+}
 function item(r,i,full=false){
  const move=L.grouped.includes(r.type)&&!r.accrual,inc=L.positive.includes(r.type)||r.type==='转入'||!!r.pending;
  const k=move?'move':inc?'in':'out';
- return btn(r.pending?'xyFocus':'detail',`<span class="icon ${k}">${ic(k)}</span><span class="flex"><strong class="clamp">${esc(r.memo||r.type)}</strong><small>${full?esc(r.category||"未分类"):dt(r.date)} · ${esc(r.account)}</small></span>
+ if(r.incoming){
+  const t=r.incoming;
+  return btn('detail',`<span class="flex"><strong class="clamp">${esc(r.memo||r.type)}</strong><small>${full?esc(r.category||'未分类'):dt(r.date)} · ${esc(r.type)}</small></span>
+   <span class="transferPair"><span>${esc(r.account)}</span><b>−${money(r.amount,r.ccy)}</b><span>${esc(t.account)}</span><b>${receivedLabel(t)}</b></span>`,'item transferItem',i);
+ }
+ return btn(r.pending?'xyFocus':'detail',`<span class="icon ${k}">${ic(k)}</span><span class="flex"><strong class="clamp">${esc(flowMemo(r))}</strong><small>${full?esc(r.category||"未分类"):dt(r.date)} · ${esc(r.account)}</small></span>
  <span class="money ${inc&&!move?'positive':''}">${move?'':inc?'+':'−'}${money(r.amount,r.ccy)}<small>${esc(r.pending?'已发货':r.booked?'闲鱼收入':r.basis?r.account:r.type)}${full&&L.splitTypes.includes(r.type)?"，自付 "+money(-r.net):""}</small></span>`,'item',r.pending||i);
 }
 function home(){
@@ -99,7 +157,7 @@ function resizeEntry(){
 let range=Period.empty(),rangeOpen=false,limit=50,basisMode='收付实现',fromFlow=false;
 const bases=['收付实现','权责发生'];
 function basisBar(selected,entry=false){
- return `<div class="picker basisBar" role="group" aria-label="记账口径">${bases.map(b=>`<button type="button" class="${selected===b?'selected':''}" data-act="${entry?'draftBasis':'flowBasis'}" data-id="${b}" aria-pressed="${selected===b}">${b}</button>`).join('')}</div>`;
+ return `<div class="picker basisBar" role="group" aria-label="记账口径"><i aria-hidden="true" class="basisThumb" data-at="${selected===bases[1]?1:0}"></i>${bases.map(b=>`<button type="button" class="${selected===b?'selected':''}" data-act="${entry?'draftBasis':'flowBasis'}" data-id="${b}" aria-pressed="${selected===b}">${b}</button>`).join('')}</div>`;
 }
 function rangeName(){return !range.start&&!range.end?'全部日期':(range.start||'最早')+' 至 '+(range.end||'今天')}
 function historyRows(){
@@ -126,7 +184,7 @@ function historyPage(){
  ${pickerF('币种','ccy',distinct(Object.keys(db.rates)))}${pickerF('来源','origin',['导入记录','本机新增'])}
  ${boxF('最低金额（原币）','min','text')}${boxF('最高金额（原币）','max','text')}</div><div id="rangeError" role="alert"></div>
  <div class="bar">${btn('reset','重置','soft')}${btn('filters','取消','soft')}${btn('applyRange','应用筛选','primary')}</div></div>`:'';
- return basisBar(basisMode)+`<div class="row tools"><input type="search" aria-label="搜索流水" placeholder="搜索商品、账户或备注" id="search" value="${esc(term)}">${btn('filters',ic('sliders')+(rangeOpen?'收起':'筛选')+(summary.length?' '+summary.length:''),'soft')}</div>
+ return basisBar(basisMode)+`<div class="row tools"><input type="search" aria-label="搜索流水" placeholder="搜索金额、账户、订单或备注" id="search" value="${esc(term)}"><button type="button" class="filterControl${rangeOpen||summary.length?' engaged':''}" data-act="filters" aria-expanded="${rangeOpen}">${ic('funnel')}<span>${rangeOpen?'收起':'筛选'}</span>${summary.length?'<b>'+summary.length+'</b>':''}</button></div>
  <div class="dates">${choices.slice(0,3).map(t=>btn('period',t,range.preset===t?'selected':'',t)).join('')}${btn('filters','自选日期',range.preset==='自选'?'selected':'')}</div>
  ${rangeOpen?'<div class="dates">'+choices.slice(3).map(t=>btn('period',t,range.preset===t?'selected':'',t)).join('')+'</div>':''}
  ${advanced}${summary.length?'<div class="spread hint"><span class="wrap">'+esc(summary.join('、')||range.preset)+'</span>'+btn('reset','清除筛选')+'</div>':''}
@@ -134,8 +192,8 @@ function historyPage(){
 }
 function detail(){
  const orig=m.history[chosen],r=fromFlow||orig.accrual?Period.project(db,m,fromFlow?basisMode:bases[0])[chosen]||orig:orig,last=db.batches[db.batches.length-1];
- return head('流水详情')+`<div class="card"><small>${esc(r.date)} · ${esc(r.type)}</small><div class="total">${money(r.amount,r.ccy)}</div><div class="wrap">${esc(r.memo||r.type)}</div>
- ${r.basis||r.accrual?slot('记账口径',esc(r.basis||'收付实现'))+slot('往来对象',esc(r.person)):''}${r.booked?slot('实际到账',esc(r.booked)+' · '+esc(orig.account))+(r.estimated?note('缺少发货日期，按实际到账日列示。'):''):''}${slot('账户',esc(r.account))}${slot('分类',esc(r.category||'未分类'))}${r.target?slot('对方',esc(r.target)):''}${r.split?slot('分摊',esc(r.split)):''}${slot('个人净收支',signed(r.net))}${slot('来源',chosen<db.history.length?'导入时已有':'本机已确认')}${slot('编号',esc(r.sheetId||r.id))}</div>`+
+ return head('流水详情')+`<div class="card"><small>${esc(r.date)} · ${esc(r.type)}</small>${r.incoming?transferDetail(r):`<div class="total">${money(r.amount,r.ccy)}</div>`}<div class="wrap">${esc(flowMemo(r))}</div>
+ ${r.basis||r.accrual?slot('记账口径',esc(r.basis||'收付实现'))+slot('往来对象',esc(r.person)):''}${r.booked?slot('实际到账',esc(r.booked)+' · '+esc(orig.account))+(r.estimated?note('缺少发货日期，按实际到账日列示。'):''):''}${r.incoming?'':slot('账户',esc(r.account))}${r.paired?slot('配对'+r.paired.type,esc(r.paired.account)+' · '+money(r.paired.amount,r.paired.ccy)):''}${slot('分类',esc(r.category||'未分类'))}${r.target&&!r.incoming?slot('对方',esc(r.target)):''}${r.split&&!r.incoming?slot('分摊',esc(r.split)):''}${slot('个人净收支',signed(r.net))}${slot('来源',chosen<db.history.length?'导入时已有':'本机已确认')}${slot('编号',esc(r.sheetId||r.id))}</div>`+
  btn("recategorize",ic("pen")+"更改分类","soft full mt")+(last&&last.rows.some(x=>x.id===r.id)?btn('undo','撤回最近一组','danger full mt'):'');
 }
 function undo(){
@@ -160,6 +218,36 @@ function checkBalances(record){
  list(record.items.map(x=>slot(esc(x.name),num(x.actual))).join('')+slot('实测合计',num(record.items.reduce((v,x)=>v+x.actual,0))))+
  note(esc(record.detail));
 }
+let bankIndex=-1;
+function cardNumber(a){
+ const saved=db.localCards?.find(x=>x.account===a.n);
+ const digits=String(saved?saved.number:(a.cardNumber||'')).replace(/[\s-]/g,'');
+ return /^\d{12,19}$/.test(digits)?digits:'';
+}
+function accountRow(a,i){
+ const digits=cardNumber(a);
+ const text=esc(a.n)+(a.debt?' · 待还':'');
+ const numbered=digits?`<small class="cardDigits">${digits.replace(/(.{4})(?=.)/g,'$1 ')}</small>`:'';
+ return btn('bankCard',`<span class="flex wrap">${text}</span><b>${num(a.b,a.ccy)}</b>${ic('next')}${numbered}`,'slot accountRow',i);
+}
+function bankCard(){
+ const a=m.accounts[bankIndex];
+ return head('账户详情')+list(slot('账户',esc(a.n))+slot(a.debt?'待还':'余额',num(a.b,a.ccy)))+
+  `<div class="card mt"><label>银行卡号（选填）<input id="cardNumber" class="cardDigits" value="${cardNumber(a)}" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="输入完整卡号"></label>
+  <p class="hint">保存后在资产页显示完整卡号。清空后保存可移除。</p></div>`+
+  note('仅保存在本机加密账本和加密备份中，不参与 Google 表格同步或变更导出。请勿填写密码或安全码。')+
+  rowActions('back','saveCard','保存');
+}
+function saveCard(){
+ if(page!=='bankCard')return;
+ const a=m.accounts[bankIndex],number=$('#cardNumber').value.normalize('NFKC').replace(/[\s-]/g,'');
+ if(number&&!/^\d{12,19}$/.test(number))throw Error('请填写完整的 12 至 19 位卡号，或清空后保存');
+ const localCards=(db.localCards||[]).filter(x=>x.account!==a.n);
+ if(number||a.cardNumber)localCards.push({account:a.n,number});
+ persist({...db,localCards});
+ goto(Navigation.previous('assets'));
+ toast(number?'已在本机保存完整卡号':'已移除卡号');
+}
 function assets(){
  const t=L.totals(m);
  return `<div class="ticket"><div class="ticketTop"><small>净资产 · 含朋友往来</small><div class="total">${money(t.net)}</div><small>${esc(db.asof)} 起 · ${Pricing.summary()}</small></div>
@@ -169,7 +257,7 @@ function assets(){
  note('全部待收订单履约后，预计净资产 '+money(t.projected)+'。')+
  (t.shipped?'<details class="how"><summary>已发货部分履约后的估算</summary>仅计已发货待收时为 '+money(t.earned)+'。收付口径已扣信用账户欠款，待收扣平台费，未扣后续成本。</details>':'')+
  (m.positions?.length?title('投资估值',`<small>折合 ${money(m.positions.reduce((a,p)=>a+p.cny,0))}</small>`)+list(m.positions.map(p=>slot(esc(p.bank)+`<small class="fund">${esc(p.product)}</small>`,num(p.cny)+(p.ccy!=='CNY'?`<small class="fund">${money(p.value,p.ccy)}</small>`:''))).join('')):'')+
- title('记账账户',`<small>${m.accounts.length} 个 · 按原币</small>`)+list(m.accounts.map(x=>slot(esc(x.n)+(x.debt?' · 待还':''),num(x.b,x.ccy))).join(''))+`<p class="hint">投资持仓估值已含在总额内，不在记账账户中重复列出。</p>`;
+ title('记账账户',`<small>${m.accounts.length} 个 · 点击查看或填写卡号</small>`)+list(m.accounts.map(accountRow).join(''))+`<p class="hint">投资持仓估值已含在总额内，不在记账账户中重复列出。</p>`;
 }
 
 function option(v,t,cur){return `<option value="${esc(v)}"${v===cur?' selected':''}>${esc(t)}</option>`;}
@@ -191,7 +279,7 @@ function edit(){
   ${regular?basisBar(accrual?bases[1]:bases[0],true):''}
   ${accrual?`<p class="hint">先记${r.type==='收入'?'应收':'应付'}，实际收付时在「往来」结算。${SheetUI.enabled()&&db.sheet14?'同步时可预览往来与结算，确认后写入表格。':'先保存到本机。'}</p>`:''}
  <div class="two">${picker('类型','type',L.types,r.type)}${field('交易日期','date',r.date,'date',`max="${L.day()}"`)}</div>
- ${xy?picker('闲鱼订单','order',m.orders.map(o=>[o.id,o.id.slice(-6)+' · '+o.title+' · '+money(o.net)]),r.order):''}
+ ${xy?picker('闲鱼订单','order',m.orders.map(o=>[o.id,o.id+' · '+o.title+' · '+money(o.net)]),r.order):''}
  ${o?note(esc(o.tier)+' · 实付 '+money(o.gross)+' − 手续费 '+money(o.fee)+' = 预计 '+money(o.net)+'。填实收额，不再扣费。'):''}
  ${fr?picker('结算项目','target',m.friends.filter(f=>(f.remain>0)===(r.type==='往来收款')).map(f=>[f.id,f.person+' · '+f.title+' · '+money(Math.abs(f.remain))]),r.target):''}
  ${accrual?field('往来对象','person',r.person,'text','maxlength="40" placeholder="对方昵称或机构"'):picker(L.positive.includes(r.type)?'收款账户':'扣款账户','account',xy||fr?LocalBook.wallets(m):accts,r.account,'选择实际收付款账户')}
@@ -231,7 +319,7 @@ function standardPreview(){
 }
 let edited=false;
 function leave(){return head('放弃修改？')+note('返回会丢失手动修改的草稿。已记入账本的内容不受影响。',true)+btn('edit','继续核对','primary full mt')+btn('discard','放弃本次修改','danger full mt')}
-let patchOnly=false,markIndex=-1,markPart=-1,markDraft=null;
+let patchOnly=false,markIndex=-1,markPart=-1,markDraft=null,markEntry=null;
 const localUnits=x=>Number(x).toLocaleString('en-US',{maximumFractionDigits:9});
 
 const markedSecurity=()=>db.securities?.[markPart];
@@ -248,7 +336,7 @@ function markPage(){
  return head('手动核对市值')+`<div class="card"><h2>${esc(p.product)}</h2>${slot('上次持仓金额',num(p.value,p.ccy))}${markDraft?slot('新持仓金额',num(markDraft.value,p.ccy))+slot('估值变动',signed(L.round(markDraft.value-p.value),p.ccy))+slot('估值日',esc(markDraft.date)):`<label>持仓金额（${esc(p.ccy)}）<input inputmode="decimal" id="markInput" placeholder="原币总金额"></label><label>估值日<input type="date" id="markDate" value="${L.day()}" max="${L.day()}"></label>`}</div>`+note('填写持仓总市值。只改估值，不计收支。若有买入、卖出或分红请另行核对，避免重复计入。')+(markDraft?rowActions('editMark','confirmMark','确认更新'):btn('previewMark','预览变动','primary full mt'));
 }
 let versionState='',availableTag='';
-const currentVersion=()=>typeof App.version==='function'?App.version():'1.6.1';
+const currentVersion=()=>typeof App.version==='function'?App.version():'1.6.2';
 function updatePanel(){
  if(typeof App.updatePage!=='function')return '';
  const v=esc(currentVersion());
@@ -316,23 +404,21 @@ function back(){
  if(working)return true;
  Motion.before('back');
  if(SheetUI.back())return true;
- if(page==='xyChoose'||page==='xyShip'){goto('friends');return true}
- if(SubUI.back())return true;
- if(LocalUI.backLocal())return true;
- if(page==='catEditor'){goto(categoryOrigin);return true}
- if(page==='categories'){goto('settings');return true}
- if(page==='oldCats'){bulkSuggestions=[];goto('categories');return true}
- if(page==='oneCat'){goto('detail');return true}
- if(page==='review'){goto('edit');return true}
- if(page==='detail'){goto('history');return true}
-  if(page==='quotes'){goto('assets');return true}
-  if(page==='mark'){goto('quotes');return true}
- if(page==='undo'){goto('detail');return true}
- if(page==='edit'){if(edited){goto('leave');return true}original='';draft=[];review=null;goto('home');return true}
-  if(page==='leave'){goto('edit');return true}
- if(['historyCode','restore','import'].includes(page)||(page==='unlock'&&db)){Restore.reset();goto(db?'settings':'unlock');return true}
- if(['backup','export','ai'].includes(page)){goto('settings');return true}
- if(page!=='home'&&db){goto('home');return true}return false;
+ if(SubUI.back()||LocalUI.backLocal())return true;
+ if(page==='oldCats')bulkSuggestions=[];
+ if(page==='markPreview'){markDraft=null;goto(Navigation.previous('mark'));return true}
+ if(page==='mark'){markDraft=null;markEntry=null}
+ if(page==='edit'){
+   if(edited){goto('leave');return true}
+   original='';draft=[];review=null;
+ }
+ if(['historyCode','restore','import'].includes(page)||(page==='unlock'&&db)){
+   Restore.reset();goto(Navigation.previous(db?'settings':'unlock',['import','restore']));return true;
+ }
+ const prior=Navigation.previous(db&&page!=='home'?'home':'');
+ if(!prior)return false;
+ goto(prior,true,true);
+ return true;
 }
 window.backAction=back;
 function parse(s,pic=false){
@@ -343,7 +429,7 @@ function parse(s,pic=false){
  if(pic){
    try{
      const r=Market.photo(db,s,L.day());
-     if(r){if(db.manualMarks?.[r.g])throw Error('该持仓按总市值记录，请核对市值');markPart=(db.securities||[]).findIndex((t,i)=>r.preview.updated[i]!==t);markIndex=r.g;markDraft=r.preview;return goto('mark')}
+     if(r){if(db.manualMarks?.[r.g])throw Error('该持仓按总市值记录，请核对市值');markPart=(db.securities||[]).findIndex((t,i)=>r.preview.updated[i]!==t);markIndex=r.g;markEntry=null;markDraft=r.preview;return goto('mark')}
      if(page==='quotes')return toast('请选含份额代码、净值及总额的持仓截图');
    }catch(e){return toast(e.message)}
  }
@@ -353,13 +439,15 @@ function parse(s,pic=false){
 function checkAck(){if($('#ack')&&!$('#ack').checked)throw Error('请先核实并勾选确认')}
 function act(a,d,button=null){
  if(working)return;
- Motion.before(a);
+ Motion.before(a,button);
  if(Pricing.act(a)||SheetUI.act(a)||Sales.act(a,d))return;
  if(SubUI.act(a,d))return;
  if(Restore.act(a))return;
  if(LocalUI.actLocal(a,d))return;
  switch(a){
  case 'back':return back();
+ case 'bankCard':bankIndex=+d;return goto('bankCard');
+ case 'saveCard':return saveCard();
  case 'latestRelease':return App.updatePage();
  case 'checkVersion':
    if(versionState==='busy')return;
@@ -394,7 +482,7 @@ function act(a,d,button=null){
  case 'tab':case 'home':case 'assets':case 'settings':case 'history':case 'backup':case 'export':case 'ai':case 'undo':case 'edit':
    if(a==='tab'&&page===d){window.scrollTo(0,0);return}
    if(page==='home')homeText=$('#entry').value;
-   term='';limit=50;filter='全部';goto(a==='tab'?d:a);return;
+   goto(a==='tab'?d:a,true,a==='tab');return;
 
  case 'read':{const [kind,s]=pending.shift();homeText=kind==='draft'?s:'';parse(s,kind==='image');return}
  case 'manual':return start([{}]);
@@ -416,20 +504,21 @@ function act(a,d,button=null){
    range=f;rangeOpen=false;limit=50;return goto('history');
   }
   case 'quotes':return goto('quotes');
-  case 'part':markPart=+d;markIndex=markedSecurity().g;markDraft=null;return goto('mark');
+  case 'part':markEntry=null;markPart=+d;markIndex=markedSecurity().g;markDraft=null;return goto('mark');
 
-  case 'mark':markPart=-1;markIndex=+d;markDraft=null;return goto('mark');
-  case 'editMark':markDraft=null;return goto('mark');
+  case 'mark':markEntry=null;markPart=-1;markIndex=+d;markDraft=null;return goto('mark');
+  case 'editMark':if(page==='markPreview')return back();markDraft=null;return goto('mark');
   case 'previewMark':{
+   markEntry={price:$('#markInput').value,date:$('#markDate').value};
    const t=markedSecurity();
-   if(t){markDraft=Market.mark(db,t,$('#markInput').value.trim(),$('#markDate').value,L.day());return goto('mark')}
+   if(t){markDraft=Market.mark(db,t,$('#markInput').value.trim(),$('#markDate').value,L.day());return goto('markPreview')}
    const value=L.amount($('#markInput').value),date=$('#markDate').value;
    if(!Market.validDate(date)||date>L.day()||date<(db.manualMarks?.[markIndex]?.date||db.positions[markIndex].firstDate||db.asof))throw Error('请核对市值日期，不能早于原记录或晚于今天');
-   markDraft={value,date};return goto('mark');
+   markDraft={value,date};return goto('markPreview');
   }
   case 'confirmMark':{
-   if(!markDraft||page!=='mark')return;
-   if(markDraft.updated)persist({...db,securities:markDraft.updated});else persist({...db,manualMarks:{...db.manualMarks,[markIndex]:markDraft}});markDraft=null;goto('quotes');toast('市值已核对');return;
+   if(!markDraft||!['mark','markPreview'].includes(page))return;
+   if(markDraft.updated)persist({...db,securities:markDraft.updated});else persist({...db,manualMarks:{...db.manualMarks,[markIndex]:markDraft}});markDraft=null;markEntry=null;goto(Navigation.previous('quotes',['mark']));toast('市值已核对');return;
   }
 
  case 'more':limit+=50;$('#matches').innerHTML=historyRows();return;
@@ -447,7 +536,7 @@ function act(a,d,button=null){
  }
  case 'detail':fromFlow=page==='history';chosen=+d;return goto('detail');
  case 'parse':homeText=$('#entry').value;return parse(homeText);
- case 'discard':edited=false;original='';draft=[];review=null;return goto('home');
+ case 'discard':edited=false;original='';draft=[];review=null;return goto(Navigation.previous('home',['edit','leave','review']));
   case 'remove':edited=true;draft.splice(+d,1);return goto('edit',false);
  case 'add':edited=true;if(draft.length>=12)throw Error('一次最多核对 12 笔');draft.push({date:L.day(),account:'',type:'支出',amount:'',memo:'',order:'',target:'',split:''});goto('edit',false);window.scrollTo(0,document.body.scrollHeight);return;
  case 'review':try{
@@ -457,7 +546,7 @@ function act(a,d,button=null){
    if(!review||page!=='review')return;
    checkAck();
    const next={...db,batches:[...db.batches,review.batch]};
-   const msg=review.results.length+' 笔已记入本机';persist(next);clearDraft();goto('home');toast(msg);return;
+   const msg=review.results.length+' 笔已记入本机';persist(next);clearDraft();goto(Navigation.previous('home',['edit','review','leave']));toast(msg);return;
  }
  case 'revert':{
    checkAck();if(page!=='undo'||!db.batches.length)return;
@@ -466,7 +555,7 @@ function act(a,d,button=null){
      const f=raw[4]?.find(r=>r[17]===(b.basis?'AC-'+b.id:b.target));
      return b.basis?!!f:raw[0].some(t=>t[15]===(b.sheetId||b.id)||f&&b.sheetId==='FR-'+b.target&&t[15]==='FR-'+f[24]);
    }))throw Error('该组已有流水同步到表格，请先核对原表');
-   persist(Subscriptions.undo(db));goto('history');toast('已撤回，相关余额已恢复');return;
+   persist(Subscriptions.undo(db));goto(Navigation.previous('history',['detail']));toast('已撤回，相关余额已恢复');return;
  }
  case 'peers':case 'sales':mode=a==='peers'?'friends':'sales';return goto('friends');
  case 'friend':{

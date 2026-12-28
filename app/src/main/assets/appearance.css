@@ -110,3 +110,20 @@ svg.sbMark{stroke:none}
 .sbFoot{display:flex;align-items:center;min-height:67px;border-top:1px solid var(--line);margin-top:11px;padding:9px 2px;color:var(--muted);font-size:13px}
 @media(max-width:365px){.tonePicker{gap:6px}.themeChoice{padding:5px 3px}.autoTone small{font-size:11px}.sbFoot{font-size:12px}.themeDemo{padding:5px 4px}}
 .brand svg.sbMark{padding:0}
+
+.item.transferItem{display:block}
+.transferItem>.flex{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.transferItem>.flex small{flex:none}
+.transferPair,.transferDetail{display:grid;min-width:0;gap:4px 10px;margin-top:7px;overflow-wrap:anywhere}
+.transferPair{grid-template-columns:minmax(0,1fr) minmax(0,auto);font-size:13px;color:var(--muted);align-items:baseline}
+.transferPair b,.transferDetail strong{font:600 15px/1.45 var(--num);font-variant-numeric:tabular-nums;color:var(--ink)}
+.transferPair b{text-align:right}
+.transferDetail{gap:10px;margin:14px 0}
+.transferDetail strong{display:block;font-size:24px}
+
+.slot.accountRow{display:grid;grid-template-columns:minmax(0,1fr) auto 14px;gap:4px 7px}
+.slot.accountRow b{max-width:none;overflow-wrap:anywhere}
+.slot.accountRow svg{width:14px;color:var(--muted)}
+.cardDigits{font-family:var(--num);font-variant-numeric:tabular-nums;letter-spacing:.25px}
+.accountRow .cardDigits{grid-column:1 / -1;overflow-wrap:anywhere}
+.xyRow .spread small{overflow-wrap:anywhere}

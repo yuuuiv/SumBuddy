@@ -22,6 +22,11 @@ html{scroll-behavior:auto}
 #nav button:active,#nav button:active svg{transform:none}
 #disk,#cache{display:inline-block;min-width:6em;text-align:right;font-variant-numeric:tabular-nums}
 
-.picker.basisBar{display:flex;gap:3px;padding:4px;background:var(--tint);border-radius:15px;margin:10px 0 14px}
-.picker.basisBar button{min-height:41px;min-width:0;flex:1;line-height:1.4;padding:5px 3px;font-size:14px;border-radius:12px}
+.picker.basisBar{position:relative;isolation:isolate;overflow:hidden;display:flex;gap:0;padding:4px;background:var(--tint);border-radius:15px;margin:10px 0 14px}
+.picker.basisBar button{position:relative;z-index:1;min-height:41px;min-width:0;flex:1;line-height:1.4;padding:5px 3px;font-size:14px;border-radius:12px}
 .picker.basisBar button:not(.selected){background:transparent;color:var(--muted)}
+
+.picker.basisBar button.selected,.picker.basisBar button:not(.selected){background:transparent;transform:none;font-weight:600}
+.picker.basisBar button.selected{color:var(--blue)}
+.basisThumb{top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:11px;background:var(--sheet);box-shadow:0 1px 4px #1224561f,0 0 0 1px #111c3809}
+.basisThumb[data-at="1"]{left:50%}

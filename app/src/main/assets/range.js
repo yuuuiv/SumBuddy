@@ -54,18 +54,20 @@ const Period=(()=>{
   return rows;
  }
  function run(history,initial,f,query){
-  const rows=[],needle=query.toLowerCase().trim();
+  const rows=[],needle=query.toLowerCase().trim().replace(/(\d)[,，](?=\d{3}(?:[,，.]|$|\s))/g,'$1');
+  const match=side=>(!f.account||f.account===side.account)&&(!f.ccy||f.ccy===side.ccy)&&
+     (f.min===''||Number.isFinite(side.amount)&&side.amount>=+f.min)&&
+     (f.max===''||Number.isFinite(side.amount)&&side.amount<=+f.max);
   let inc=0,out=0,neutral=0,missing=0;
   for(let i=history.length-1;i>=0;i--){
    const r=history[i];
    if(!r||(!r.date&&(f.start||f.end)))continue;
    const category=r.category||'未分类',ok=Number.isFinite(r.net),n=ok?Math.round(r.net*100):null;
    if((f.start&&r.date<f.start)||(f.end&&r.date>f.end)||(f.category&&category!==f.category)||(f.type&&r.type!==f.type)||
-      (f.account&&f.account!==r.account&&(!['转账','还款'].includes(r.type)||f.account!==r.target))||
-      (f.ccy&&r.ccy!==f.ccy)||(f.min!==''&&r.amount<+f.min)||(f.max!==''&&r.amount>+f.max)||
+      (!match(r)&&!(r.incoming?match(r.incoming):['转账','还款'].includes(r.type)&&match({...r,account:r.target})))||
       (f.origin&&(r.origin||(i>=initial?'本机新增':'导入记录'))!==f.origin)||
       (f.flow&&f.flow!==(!ok?'待核对':n===0?'不计收支':n>0?'收入':'支出')))continue;
-   if(needle&&![r.date,r.account,r.type,category,r.memo,r.target,r.amount,r.id,r.person,r.split,r.ccy].join(' ').toLowerCase().includes(needle))continue;
+   if(needle&&![r.date,r.account,r.type,category,r.memo,r.target,r.amount,r.id,r.sheetId,r.order,r.person,r.split,r.ccy,r.incoming?.amount,r.incoming?.ccy].join(' ').toLowerCase().includes(needle))continue;
    if(!ok)missing++;else if(n>0)inc+=n;else if(n<0)out-=n;else neutral++;
    rows.push([r,i]);
   }

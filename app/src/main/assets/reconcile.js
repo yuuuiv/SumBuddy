@@ -15,10 +15,11 @@ const Reconcile=(()=>{
                   target:r.target||'',memo:r.memo||'',split:r.split||'',ccy:r.ccy});
  const xy=id=>'XY-'+id;
  const pick=(a,i)=>a[i]||'';
- const info=o=>'尾号 '+o.id.slice(-6)+' · '+o.title;
+ const info=o=>o.id+' · '+o.title;
  const textT=t=>payment(t)?[t.date,t.account,t.type+' ¥'+t.amount.toFixed(2),t.target.slice(2).split('｜').join(' · '),
    /^(朋友结清|分次结算) · /.test(t.memo)?'':t.memo].filter(Boolean).join(' · '):
-   [t.date,t.account,t.type,t.target,t.amount.toFixed(2)+' '+t.ccy,t.memo].filter(Boolean).join(' · ');
+   [t.date,t.account,t.type,t.amount+' '+t.ccy,t.target&&'→ '+t.target,
+    t.incoming&&t.incoming.amount+' '+t.incoming.ccy,t.memo].filter(Boolean).join(' · ');
  const textO=o=>{
    const parts=[info(o),o.status];
    if(o.qty)parts.push(o.qty+' 件');
@@ -149,7 +150,7 @@ const Reconcile=(()=>{
      const id=r[15];lastT=i+5;
      ok(typeof id==='string'&&id.trim()&&!T.has(id),'流水第 '+lastT+' 行编号为空或重复');
      ok(['期初已计','已入账'].includes(r[7])&&Number.isFinite(r[0])&&Number.isFinite(r[2]),'流水第 '+lastT+' 行尚未正确入账');
-     T.set(id,{id,row:lastT,date:day(r[0]),account:r[1],amount:r[2],type:r[3],target:pick(r,4),memo:pick(r,5),split:pick(r,6),ccy:r[10]});
+     T.set(id,{id,row:lastT,date:day(r[0]),account:r[1],amount:r[2],type:r[3],target:pick(r,4),memo:pick(r,5),split:pick(r,6),ccy:r[10],posted:['转账','还款'].includes(r[3])?[r[8],r[9]]:null});
    }
    for(let i=1;i<orders.length;i++){
      const r=orders[i];if(!r.some((x,j)=>![1,4,10,11].includes(j)&&x!==''&&x!=null))continue;
@@ -168,7 +169,7 @@ const Reconcile=(()=>{
      }else ok(!t&&!r[4]&&r[1]===o.net&&r[11]===o.fee&&!r[5]&&!r[6],info(o)+' 状态、净额或手续费不符');
      O.set(id,o);
    }
-   for(const id of T.keys())if(id.startsWith('XY-'))ok(O.get(id.slice(3))?.status==='已到账','闲鱼流水找不到已到账订单 · '+id.slice(-6));
+   for(const id of T.keys())if(id.startsWith('XY-'))ok(O.get(id.slice(3))?.status==='已到账','闲鱼流水找不到已到账订单 · '+id);
    return {T,O,A,lastT,lastO,rows:raw[4],...projects(raw[4],T)};
  }
  // Keep a comparison baseline. Never write the imported archive, portfolio or account balances.
@@ -178,11 +179,15 @@ const Reconcile=(()=>{
      const current=remote.F.get(key);
      ok(current&&eqF(f,current),'旧往来被修改或缺失 · '+f.title+'，请先核对原表');
    }
-   for(const [id,t] of old.T)ok(remote.T.has(id)&&eqT(t,remote.T.get(id)),'线上旧流水缺失或被修改 · '+id+'。请核实后重新对账');
+   for(const [id,t] of old.T){
+     const current=remote.T.get(id);
+     ok(current&&eqT(t,current),'线上旧流水缺失或被修改 · '+id+'。请核实后重新对账');
+     if(t.posted)ok(t.posted.every((n,i)=>!Number.isFinite(n)||n===current.posted[i]),'转账入账金额变化 · '+id+'，请重新核对');
+   }
    for(const [id,o] of old.O){
      const r=remote.O.get(id);
      ok(r&&eqO(o,r)&&(!paid(o)||paid(r))&&(o.status!=='已发货'||r.status!=='待发货')&&
-       (o.status===r.status||o.status!=='已取消'&&r.status!=='已取消')&&(paid(r)||o.account===r.account),'线上旧订单缺失、撤回或被修改 · '+id.slice(-6));
+       (o.status===r.status||o.status!=='已取消'&&r.status!=='已取消')&&(paid(r)||o.account===r.account),'线上旧订单缺失、撤回或被修改 · '+id);
    }
  }
  // Project only the deltas caused by this reviewed batch. Never write a balance cell.
@@ -235,6 +240,17 @@ const Reconcile=(()=>{
      a.get(t.account).k!=='定期存款'&&!t.split&&t.ccy==='CNY'&&t.target.startsWith(t.type==='往来收款'?'收｜':'付｜');
    const ordinary=t=>cash(t.account)&&t.ccy==='CNY'&&supported.includes(t.type)&&!t.split&&
      (['转账','还款'].includes(t.type)?cash(t.target)&&t.account!==t.target&&!!a.get(t.target).debt===(t.type==='还款'):!t.target);
+   // Only pull a foreign transfer when the two posted legs agree with the sheet and account currencies.
+   function postedLeg(t){
+     if(!['转账','还款'].includes(t.type)||t.account===t.target)return null;
+     const from=a.get(t.account),to=a.get(t.target),line=raw[0][t.row-5];
+     if(!from||!to||from.ccy!==t.ccy||!!to.debt!==(t.type==='还款')||
+       [from,to].some(x=>remote.A.get(x.n)!==x.ccy)||line[7]!=='已入账'||line[8]!==-t.amount||
+       !Number.isFinite(line[9])||['JPY','KRW'].includes(t.ccy)&&!Number.isInteger(t.amount))return null;
+     const amount=L.transferAmount(t,to.ccy,line);
+     if(!amount||to.ccy===t.ccy&&amount!==t.amount)return null;
+     return {ccy:to.ccy,amount};
+   }
    const similar=(rows,t)=>Array.from(rows).find(x=>x.id!==t.id&&closeT(x,t)&&
       !(x.id.startsWith('XY-')&&t.id.startsWith('XY-')));
    let tr=remote.lastT,or=remote.lastO;
@@ -272,24 +288,28 @@ const Reconcile=(()=>{
        continue;
      }
      if(serial(t.date)<46381){conflicts.push('线上新增期初记录，请单独核实 · '+textT(t));continue}
-     if(!(ordinary(t)||settle(t))||t.type==='收入'&&a.get(t.account).debt||serial(t.date)>serial(L.day())||t.amount<=0||L.round(t.amount)!==t.amount){
+     const leg=postedLeg(t);
+     if(!(ordinary(t)||settle(t)||leg)||t.type==='收入'&&a.get(t.account).debt||serial(t.date)>serial(L.day())||t.amount<=0||L.round(t.amount)!==t.amount){
        conflicts.push('需单独核实线上流水 · '+id);continue;
      }
      if(similar(byid.values(),t)){conflicts.push('与本机流水相似 · '+textT(t));continue}
      if(settle(t)){
        const target=fx.byKey.get(t.target);
-       const {row,...r}=t;
+       const {row,posted,...r}=t;
        d.batches.push({uid:'sheet-pay-'+id,fromSheet:true,rows:[{...r,sheetId:id,target,fromSheet:true,...(target.startsWith('AC-')?{accrual:target.slice(3)}:{})}]});
        down.push(textT(t));continue;
      }
      const from=a.get(t.account),dest=a.get(t.target),idx=id.startsWith('XY-')?id.slice(3):'';
      const inc=(L.positive.includes(t.type)?1:-1)*t.amount;
      from.b=L.round(from.b+inc*(from.debt?-1:1));
-     if(dest)dest.b=L.round(dest.b+t.amount*(dest.debt?-1:1));
-     else d.cash=L.round(d.cash+inc,1e8);
-     const {row,...r}=t;
+     if(dest){
+       const received=leg?.amount??t.amount;
+       dest.b=L.round(dest.b+received*(dest.debt?-1:1));
+       d.cash=L.round(d.cash+received*d.rates[dest.ccy]+inc*d.rates[from.ccy],1e8);
+     }else d.cash=L.round(d.cash+inc,1e8);
+     const {row,posted,...r}=t;
      d.history.push({...r,net:dest?0:inc,...(idx?{order:idx,sheetId:id,type:'闲鱼到账',shipped:mobile.get(idx)?.shipped||''}:{})});
-     down.push(textT(t));
+     down.push(textT({...t,incoming:leg}));
    }
    for(const o of db.orders){
      const id=o.id,there=remote.O.get(id),t=byid.get(xy(id));
@@ -343,7 +363,7 @@ const Reconcile=(()=>{
        ok(t&&eqT(t,{...op,date:day(op.date)}),'未核实流水 · '+op.id);
      }else{
        const o=remote.O.get(op.id);
-       ok(o&&o.status===op.status&&(op.kind!=='new'||eqO(o,op))&&(!paid(o)||o.received===op.received),'订单未核实 · '+op.id.slice(-6));
+       ok(o&&o.status===op.status&&(op.kind!=='new'||eqO(o,op))&&(!paid(o)||o.received===op.received),'订单未核实 · '+op.id);
      }
    }
    for(const [key,due] of p.remaining||[])ok(remote.F.get(key)?.remain===due,'待结金额回读不符 · '+key);

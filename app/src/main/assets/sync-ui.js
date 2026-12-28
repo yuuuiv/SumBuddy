@@ -15,7 +15,7 @@ const SheetUI=(()=>{
      '<div class="card"><label>Google 表格链接或文件 ID<input type="text" inputmode="url" placeholder="https://docs.google.com/spreadsheets/d/…" id="bookLink" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="2048"></label></div>'+
      btn('saveLink','保存链接并读取差异','primary full mt')+note('只支持原有账本模板。读取差异不会写表。');
    const binding=typeof SheetPort.linkHint==='function'?'<p class="hint">当前表格尾号 '+esc(SheetPort.linkHint())+'　'+btn('editLink','更换表格')+'</p>':'';
-   const info=binding+note('Google 个人授权仅限创建项目的账号。首次授权后，通常无需再次选择。支持人民币收支、转账还款、闲鱼订单、权责往来和分次结算。发货时间、外币、分摊、持仓、分类设置和订阅设置留在本机。')+
+   const info=binding+note('Google 个人授权仅限创建项目的账号。首次授权后，通常无需再次选择。支持人民币收支、转账还款、闲鱼订单、权责往来和分次结算。表格中的跨币转账可核对后导入。手机端的外币流水、发货时间、分摊、持仓、分类和订阅设置留在本机。')+
      '<details class="how"><summary>Google 授权与数据范围</summary>首次读取会请求 Google 表格读写权限，授权范围涵盖此账号的表格。SumBuddy 仅访问你绑定的表格。读取流水、往来、订单及账户资料后在本机比对，只有你确认的改动才会写入。首次读取成功后，SumBuddy 会在此设备加密记住选定的账号。截图、导入码和备份不会上传。应用不保存登录令牌。重新选择会放弃当前预览。'+btn('sheetChoose','重新选择 Google 账号','soft full mt')+'</details>';
    const retry=btn('sheetRead',ic('down')+(error||result||preview?'重新读取差异':'授权并读取差异'),'soft full mt');
    if(!preview)return top+(result?note(esc(result)):'')+(error?note(esc(error),true)+btn('sheetChoose','重新选择 Google 账号','soft full mt'):'')+info+retry;
@@ -58,11 +58,11 @@ const SheetUI=(()=>{
      return true;
    }
    if(k==='editLink'&&page==='sheet'&&!busy){
-     SheetPort.dismiss();preview=snapshot=null;ticket='';editing=true;goto('sheet');return true;
+     SheetPort.dismiss();preview=snapshot=null;ticket='';editing=true;goto('sheetLink');return true;
    }
-   if(k==='saveLink'&&page==='sheet'&&!busy){
+   if(k==='saveLink'&&['sheet','sheetLink'].includes(page)&&!busy){
      if(!SheetPort.bindLink($('#bookLink').value))throw Error('无法保存链接。请粘贴原始 Google 表格网址或文件 ID');
-     editing=false;return act('sheetRead');
+     editing=false;if(page==='sheetLink')goto('sheet');return act('sheetRead');
    }
    if(k==='sheetBack'){back();return true}
    if(k!=='sheetRead'&&k!=='sheetConfirm'&&k!=='sheetChoose')return false;
@@ -77,8 +77,9 @@ const SheetUI=(()=>{
    return true;
  }
  function back(){
+   if(page==='sheetLink'){editing=false;goto(Navigation.previous('sheet'));return true}
    if(page!=='sheet')return false;
-   if(!busy){ticket='';SheetPort.dismiss();preview=snapshot=null;goto(origin)}
+   if(!busy){ticket='';SheetPort.dismiss();preview=snapshot=null;goto(Navigation.previous(origin))}
    return true;
  }
  function receive(k,s){

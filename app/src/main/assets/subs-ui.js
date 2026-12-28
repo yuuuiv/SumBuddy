@@ -105,8 +105,8 @@ const SubUI=(()=>{
  }
  function reset(){proposal=null;charge=null;form=null}
  function back(){
-   if(page==='subs'){reset();goto(origin);return true}
-   if(page==='subEditor'||page==='subPayment'){reset();goto('subs');return true}
+   if(page==='subs'){reset();goto(Navigation.previous(origin));return true}
+   if(page==='subEditor'||page==='subPayment'){reset();goto(Navigation.previous('subs'));return true}
    if(page==='subPlan'||page==='subReceipt'){proposal=null;goto(page==='subPlan'?'subEditor':'subPayment');return true}
    return false;
  }

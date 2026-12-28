@@ -150,6 +150,48 @@ const Ledger = (() => {
    m.history.push(r);
    return {r,feedback,warnings,before,after:totals(m),mine};
  }
+ // A transfer is one ledger row. Enrich the view only, never post another movement.
+ function transferAmount(r,ccy,line){
+   const value=x=>{
+     if(typeof x==='string'&&/^\s*\d+(?:\.\d+)?\s*$/.test(x))x=Number(x);
+     return Number.isFinite(x)&&x>0&&round(x,units(ccy))===x?x:null;
+   };
+   if(!ccy)return null;
+   const fields=[line?.[9],line?.[6],r.split].filter(x=>x!=null&&x!=='');
+   if(!fields.length)return ccy===r.ccy?value(r.amount):null;
+   const amount=value(fields[0]);
+   return fields.every(x=>value(x)===amount)?amount:null;
+ }
+ function transferView(m){
+   const accounts=new Map(m.accounts.map(a=>[a.n,a.ccy]));
+   const rows=new Map();
+   for(const line of m.sheet14?.raw?.[0]||[]){
+     const id=line[15];
+     if(id)rows.set(id,rows.has(id)?null:line);
+   }
+   // Opening snapshots may already have a separate row for each leg. Keep both IDs.
+   const pairs=new Map();
+   for(const r of m.history){
+     if(['转出','转入'].includes(r.type)){
+       const line=rows.get(r.sheetId||r.id),key=line?.[20];
+       if(key&&line[1]===r.account&&line[2]===r.amount&&line[3]===r.type&&line[10]===r.ccy){
+         if(!pairs.has(key))pairs.set(key,[]);
+         pairs.get(key).push(r);
+       }
+     }
+     if(!['转账','还款'].includes(r.type)||!r.target)continue;
+     const id=r.sheetId||r.id,raw=rows.get(id),ccy=accounts.get(r.target);
+     const valid=!rows.has(id)||raw&&raw[1]===r.account&&raw[2]===r.amount&&raw[3]===r.type&&raw[4]===r.target&&raw[10]===r.ccy;
+     r.incoming={account:r.target,ccy,amount:valid?transferAmount(r,ccy,raw):null};
+   }
+   for(const group of pairs.values()){
+     if(group.length!==2||group[0].type===group[1].type)continue;
+     group.forEach((r,i)=>{
+       const t=group[1-i];
+       r.paired={type:t.type,account:t.account,amount:t.amount,ccy:t.ccy};
+     });
+   }
+ }
  function replay(db) {
    const m=copy({...db,batches:undefined});
    if(m.categoryEdits?.length){
@@ -158,6 +200,7 @@ const Ledger = (() => {
    }
    quotes().value(m);
    for(const batch of db.batches)for(const r of batch.rows)apply(m,r,r.id,true);
+   transferView(m);
    m.friends=m.friends.filter(f=>f.remain);
    return m;
  }
@@ -169,6 +212,9 @@ const Ledger = (() => {
  function validate(db) {
    requireThat(db&&db.v===1&&dateOK(db.asof)&&dateOK(db.fxDate)&&Number.isFinite(db.cash)&&db.rates?.CNY===1,'账本格式不正确');
    for(const k of ['accounts','friends','orders','history','batches'])requireThat(Array.isArray(db[k]),'账本缺少 '+k);
+   if(db.localCards!==undefined)requireThat(Array.isArray(db.localCards)&&db.localCards.length<=db.accounts.length&&
+     db.localCards.every(x=>x&&db.accounts.some(a=>a.n===x.account)&&typeof x.number==='string'&&/^(?:\d{12,19})?$/.test(x.number))&&
+     new Set(db.localCards.map(x=>x.account)).size===db.localCards.length,'本机卡号格式有误');
    requireThat(db.accounts.length>0&&db.accounts.every(a=>a.n&&a.ccy&&Number.isFinite(a.b)&&db.rates[a.ccy]>0),'账户数据不完整');
    requireThat(db.friends.every(f=>f.person&&f.title&&f.id&&Number.isFinite(f.remain))&&db.orders.every(o=>/^\d{19}$/.test(o.id)&&Number.isFinite(o.net)&&o.title),'往来或订单信息不完整');
    for(const [rows,key] of [[db.accounts,'n'],[db.orders,'id'],[db.friends,'id'],[db.history,'id'],[db.batches,'uid']])requireThat(new Set(rows.map(x=>x[key])).size===rows.length,'备份中存在重复编号');
@@ -183,6 +229,6 @@ const Ledger = (() => {
  function handoff(db){
    return {format:'zhangye.changes.v1',orders:copy(db.orders.filter(o=>o.local14||o.ship14)),demo:!!db.demo,base:db.asof,fxDate:db.fxDate,generated:day(),categoryEdits:copy(db.categoryEdits||[]),batches:db.batches.map(b=>({uid:b.uid,rows:b.rows.map(r=>({id:r.id,sheetId:r.sheetId,date:r.date,account:r.account,amount:r.amount,ccy:r.ccy,type:r.type,category:r.category||"",bookFx:r.bookFx??db.rates[r.ccy],target:r.target,memo:r.memo,split:r.split,order:r.order,...(r.basis?{basis:r.basis,person:r.person}:{}),...(r.accrual?{accrual:r.accrual,person:r.person}:{})}))}))};
  }
- return {types,positive,splitTypes,grouped,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff};
+ return {types,positive,splitTypes,grouped,transferAmount,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff};
 })();
 if(typeof module!=='undefined')module.exports=Ledger;

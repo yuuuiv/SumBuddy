@@ -13,7 +13,7 @@ const Sales=(()=>{
    return hits.map(o=>{
      const settled=o.status==='已到账';
      const actions=settled?'':`<div class="xyTools">${btn('xyCopy','再记同款','link',o.id)}${o.status==='待发货'?btn('xyShip','标为已发货','soft',o.id):!o.shipped?btn('xyShip','补发货时间','soft',o.id):''}${btn('xyPay','确认到账','primary',o.id)}</div>`;
-     return `<div class="card xyRow"><div class="spread"><small>${esc(o.status)} · 尾号 ${esc(o.id.slice(-6))}</small><strong class="num">${money(o.net)}</strong></div><p class="wrap">${esc(o.title)}</p><small>${settled?esc(o.date)+' · '+esc(o.account):esc(o.qty||1)+' 件 · 成交 '+money(o.gross)+' · 手续费 '+money(o.fee)}</small>${actions}</div>`;
+     return `<div class="card xyRow"><div class="spread"><small>${esc(o.status)} · ${esc(o.id)}</small><strong class="num">${money(o.net)}</strong></div><p class="wrap">${esc(o.title)}</p><small>${settled?esc(o.date)+' · '+esc(o.account):esc(o.qty||1)+' 件 · 成交 '+money(o.gross)+' · 手续费 '+money(o.fee)}</small>${actions}</div>`;
    }).join('')||empty('没有匹配的订单');
  }
  function panel(){
@@ -25,16 +25,43 @@ const Sales=(()=>{
  }
  function shipment(){
     const o=find(ship),setTime=o.status==='已发货';
-    return head(setTime?'补发货时间':'确认已发货')+list(slot(esc(o.title),'尾号 '+esc(ship.slice(-6)))+slot('状态',setTime?'已发货':'待发货 → 已发货')+(shippingInfo?.when&&!o.ordered?slot('下单时间',esc(shippingInfo.when.replace('T',' '))):'')+slot('待收净额',num(o.net)))+
+    return head(setTime?'补发货时间':'确认已发货')+list(slot(esc(o.title),esc(ship))+slot('状态',setTime?'已发货':'待发货 → 已发货')+(shippingInfo?.when&&!o.ordered?slot('下单时间',esc(shippingInfo.when.replace('T',' '))):'')+slot('待收净额',num(o.net)))+
       `<label>发货时间${setTime?'':'（选填）'}<input type="datetime-local" id="shipTime" step="1" value="${esc(shippingInfo?.shipped||'')}"></label>`+
       (shippingInfo?.reminder?note(esc(shippingInfo.reminder),true):'')+note('本机更新同一笔待收，不会新增订单或增加余额。实际到账后再确认收款。')+rowActions('back','xyShipOK',setTime?'保存发货时间':'保存发货状态');
  }
  // 手机上的详情页把商品、数量、成交价放在订单编号之前。只提取字段，不保留收件信息和凭证。
  const norm=t=>String(t).normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g,'').replace(/[ \t]*(?:\||丨)[ \t]*/g,' ').replace(/(\d)[ \t]*[.。][ \t]*(?=\d{2}(?!\d))/g,'$1.');
- const orderLabel=/订\s*单\s*(?:编\s*)?[号昜]/;
+ const orderLabel=/[订訂]\s*[单單]\s*(?:[编編缟]\s*)?[号號昜写]/;
+ // Stay inside the numbered field. Never rescue a short order with digits from a payment or address.
+ const fieldEnd=/交易快照|(?:支付宝|微信|支付|收款|商户|平台)?交易(?:单)?[号码]|(?:微信|支付宝)支付|收货地址|买家昵称|下单时间|付款时间|发货时间|成交时间|卖出获|还能赚|联系买家/;
+ function orderNumber(field){
+   let t=norm(field).replace(/\s/g,'').split(fieldEnd)[0].replace(orderLabel,'');
+   t=t.replace(/复制|複製|拷贝/g,'').replace(/^[#:\-^⌃⌄><〈〉﹀∨∧↑↓▼▲▾▴vV˅˄]+|[⌃⌄∨∧▼▲^]+$/g,'');
+   if(!/^[\dOoIl]{19}$/.test(t)||t.replace(/\D/g,'').length<17)return '';
+   return t.replace(/[Oo]/g,'0').replace(/[Il]/g,'1');
+ }
+ function orderText(text){
+   const s=norm(text);
+   if(/商品信息|发货\s*\/\s*退款状态/.test(s))return s;
+   const anchor=s.search(/成\s*交\s*[价份]|预\s*估\s*到\s*[手账帐]|实\s*际\s*到\s*[手账帐]|实\s*收\s*金\s*额/);
+   if(anchor<0)return s;
+   const end=s.slice(anchor).split(/交\s*易\s*快\s*照|支\s*付\s*宝\s*交\s*易|微\s*信\s*交\s*易|下\s*单\s*时\s*间|收\s*货\s*地\s*址/)[0];
+   const match=orderLabel.exec(end);
+   if(match&&orderLabel.test(end.slice(match.index+match[0].length)))return s;
+   // ML Kit can put the right-hand number above the label, or return only the copy control.
+   const token=/(?:^|\n)[ \t]*([\dOoIl][\dOoIl \t]{17,32})[ \t]*(?:复\s*制|(?=\s*[订訂]\s*[单單]))/g;
+   const candidates=[...end.matchAll(token)].filter(x=>orderNumber(x[1])&&(!match||x.index<match.index));
+   if(candidates.length!==1)return s;
+   const row=candidates[0],start=anchor+row.index;
+   if(match){
+     const between=end.slice(row.index+row[0].length,match.index);
+     if(between.trim()||/[\dOoIl]/.test(end.slice(match.index+match[0].length).split(/\n/)[0]))return s;
+   }else if(/交易|支付号|订单|收件|电话|https?:/.test(end.slice(0,row.index).replace(/\s/g,'')))return s;
+   return s.slice(0,start)+'\n订单编号 '+orderNumber(row[1])+' 复制\n'+s.slice(anchor+(match?match.index+match[0].length:row.index+row[0].length));
+ }
  function looksLike(t){
    if(!t||/^\s*[\[{]/.test(t))return false;
-   const u=norm(t).replace(/\s/g,'');
+   const u=orderText(t).replace(/\s/g,'');
    if(/交易成功/.test(u.slice(0,110))&&/(闲鱼|发货凭证|订单编号|预估到手)/.test(u)&&/(预估到手|实际到手|实际到账|实收金额|预估到帐|预估到账)/.test(u))return true;
    return (orderLabel.test(u)||u.includes('支付宝担保'))&&/(买家已付款|已发货|请尽快发货|待发货|担保账[户戶]|发货凭证|待买家确认|单价|成交价)/.test(u);
  }
@@ -49,7 +76,8 @@ const Sales=(()=>{
  function mobile(text,match){
    const before=text.slice(0,match.index),after=text.slice(match.index+match[0].length).replace(/\s/g,'');
    const compact=before.replace(/\s/g,'');
-   const id=after.match(/^[:：#]?(\d{19})(?!\d)/)?.[1]||'';
+   const id=orderNumber(after.split(/复制|複製/)[0]||'')||
+     (/^[:#^⌃⌄∨∧vV]*复制/.test(after)?orderNumber(after):'');
    const block=before.split(/成\s*交\s*[价份]/);
    const top=block[0],pricePanel=(block[1]||'').split(/商\s*品\s*总\s*价|运\s*费|优\s*惠/)[0].replace(/\s/g,'');
    const moneyRx=/(?:[¥￥羊丰Y]\s*|(?<![\d.]))(\d{1,8}\.\d{2})(?!\d)/gi;
@@ -79,7 +107,7 @@ const Sales=(()=>{
  }
  // A completed sale's take-home amount is already net. Never pass it through the fee calculator as a gross price.
  function receipt(text){
-   const s=norm(text),compact=s.replace(/\s/g,'');
+   const s=orderText(text),compact=s.replace(/\s/g,'');
    if(!/交易成功/.test(compact.slice(0,110))||/交易关闭|退款中|退款成功|已取消订单|待买家确认收货|请尽快发货|在支付宝担保账[户戶]中/.test(compact))return null;
    const label=/预\s*估\s*到\s*[手账帐]|实\s*际\s*到\s*[手账帐]|实\s*收\s*金\s*额/;
    const at=s.search(label),match=orderLabel.exec(s);
@@ -106,7 +134,7 @@ const Sales=(()=>{
  function parseOrders(text){
    const done=receipt(text);
    if(done)return [done];
-   const s=norm(text),match=orderLabel.exec(s);
+   const s=orderText(text),match=orderLabel.exec(s);
    const compact=s.replace(/\s/g,'');
    if(/交易成功|交易关闭|已取消订单|退款成功|已确认收货|退款中|已到账/.test(compact.slice(0,90))&&!/商品信息|发货\/退款状态/.test(compact))return [];
    if(match&&!orderLabel.test(s.slice(match.index+match[0].length))&&
@@ -115,8 +143,8 @@ const Sales=(()=>{
      return [mobile(s,match)];
    }
    if(/买家已付款|担保账户|发货凭证|待买家确认收货/.test(compact))return [];
-   const desktop=s.replace(/(\d{5,})[ \t]+(?=\d{5,})/g,'$1');
-   const ids=[...desktop.matchAll(/(?:订单编?号\s*[:：]?\s*|(?<!\d))(\d{19})(?!\d)/g)];
+   const desktop=s.replace(orderLabel,'订单编号').replace(/(\d{5,})[ \t]+(?=\d{5,})/g,'$1');
+   const ids=[...desktop.matchAll(/(?<!微信支付)(?<!支付宝)(?<!支付)订\s*单\s*编?\s*号\s*[:：#]?\s*(\d{19})(?!\d)/g)];
    return ids.slice(0,15).map((match,i)=>{
      const part=desktop.slice(match.index+match[0].length,ids[i+1]?.index??desktop.length);
      const status=desktop.slice(Math.max(0,match.index-12),match.index).includes('已发货')?'已发货':'待发货';
@@ -146,26 +174,26 @@ const Sales=(()=>{
    }).join(''));
  }
  function receive(s){
-   mode='sales';filter='全部';query='';shippingInfo=null;homeText='';
+   shippingInfo=null;
    const done=receipt(s);
    if(done){
      candidates=[];
      if(done.id&&history().some(o=>o.id===done.id)){
-       filter='已到账';query=done.id;goto('friends');toast('这笔已到账，未重复记账');return;
+       mode='sales';filter='已到账';query=done.id;goto('friends',true,false,true);toast('这笔已到账，未重复记账');return;
      }
-     filter='已到账';goto('friends');LocalUI.actLocal('local-receipt',done);return;
+     LocalUI.actLocal('local-receipt',done);return;
    }
    if(/交易成功|交易关闭|已取消订单|退款成功|已确认收货|退款中|已到账|预估到手/.test(norm(s).replace(/\s/g,'').slice(0,90))&&!/商品信息|发货\s*\/\s*退款状态/.test(s)){
-     goto('friends');toast('请先核对交易状态，到账后从原订单确认收款');return;
+     toast('请先核对交易状态，到账后从原订单确认收款');return;
    }
    candidates=parseOrders(s);
-   if(!candidates.length){goto('friends');LocalUI.actLocal('local-order',{status:'待发货'});toast('没有识别到完整订单号，请手动核对');return}
+   if(!candidates.length){LocalUI.actLocal('local-order',{status:'待发货'});toast('没有识别到完整订单号，请手动核对');return}
    goto('xyChoose');
  }
  function act(k,id){
    switch(k){
      case 'sales':query='';filter='全部';return false;
-     case 'xyFocus':mode='sales';filter='全部';query=id;goto('friends');break;
+     case 'xyFocus':mode='sales';filter='全部';query=id;goto('friends',true,false,true);break;
      case 'xyFilter':filter=id;goto('friends',false);break;
      case 'xyPic':App.pick();break;
      case 'xyCopy':{
@@ -175,9 +203,9 @@ const Sales=(()=>{
      case 'xyChoose':{
        const o=candidates[+id];
        const state=matchState(o);
-       if(state==='更新发货'||state==='补发货时间'){ship=o.id;shippingInfo=o;candidates=[];goto('xyShip');break}
+       if(state==='更新发货'||state==='补发货时间'){ship=o.id;shippingInfo=o;goto('xyShip');break}
        if(state)throw Error(state==='已登记'?'订单已登记，未重复添加':'同编号金额或数量不符，请手动核对原订单');
-       goto('friends');LocalUI.actLocal('local-order',o);candidates=[];break;
+       LocalUI.actLocal('local-order',o);break;
      }
      case 'xyShip':shippingInfo=null;ship=id;goto('xyShip');break;
      case 'xyShipOK':{
@@ -187,7 +215,7 @@ const Sales=(()=>{
        if(prior.status==='已发货'&&!info.shipped)throw Error('请先填写发货时间');
        persist({...db,orders:db.orders.map(x=>x.id===ship?{...x,...info,status:'已发货',ship14:true}:x)});
        shippingInfo=null;
-       filter='已发货';goto('friends');toast(prior.status==='已发货'?'已补发货时间，余额未变':'发货状态已保存，余额未变');break;
+       saved('已发货');toast(prior.status==='已发货'?'已补发货时间，余额未变':'发货状态已保存，余额未变');break;
      }
      case 'xyPay':{
        const o=find(id);if(!o)throw Error('订单状态已变动');
@@ -197,12 +225,17 @@ const Sales=(()=>{
    }
    return true;
  }
+ function saved(status){
+   mode='sales';candidates=[];filter=status;query='';
+   goto('friends',true,false,true);
+ }
  function input(el){
+   if(el.id==='ob-id'){const id=orderNumber(el.value);if(id&&id!==el.value)el.value=id}
    if(el.id==='xyQuery'){query=el.value;$('#xyRows').innerHTML=rows()}
    if(['ob-unit','ob-qty'].includes(el.id)&&$('#ob-unit')?.value&&$('#ob-qty')?.value){
      $('#ob-amount').value=L.round(+$('#ob-unit').value*+$('#ob-qty').value)||'';
    }
  }
- return {panel,act,shipment,receive,choose,input,parseOrders,looksLike,receipt};
+ return {location:()=>({query,filter}),restoreLocation:v=>{if(v){query=v.query;filter=v.filter}},panel,act,shipment,receive,saved,choose,input,parseOrders,looksLike,receipt,orderNumber};
 })();
 if(typeof module!=='undefined')module.exports=Sales;

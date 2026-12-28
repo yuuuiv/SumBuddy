@@ -214,26 +214,69 @@ public final class MainActivity extends Activity {
                 }
                 final Bitmap bitmap=image;
                 reader.process(InputImage.fromBitmap(bitmap,0))
-                  .addOnSuccessListener(result->{
-                      List<Text.Line> lines=new ArrayList<>();
-                      for(Text.TextBlock block:result.getTextBlocks())lines.addAll(block.getLines());
-                      lines.removeIf(x->x.getBoundingBox()==null);
-                      lines.sort(Comparator.comparingInt(a->a.getBoundingBox().centerY()));
-                      StringBuilder s=new StringBuilder();
-                      List<Text.Line> group=new ArrayList<>();int y=0;
-                      for(Text.Line line:lines){
-                          Rect rect=line.getBoundingBox();
-                          if(!group.isEmpty()&&rect.centerY()-y>Math.max(4,rect.height()/2)){join(s,group);group.clear();}
-                          if(group.isEmpty())y=rect.centerY();group.add(line);
+                  .addOnCompleteListener(task->{
+                      try{
+                          if(!task.isSuccessful())throw new IllegalStateException();
+                          readPicture(bitmap,task.getResult());
+                      }catch(RuntimeException|OutOfMemoryError ex){
+                          finishPicture(bitmap,null);
                       }
-                      join(s,group);
-                      if(s.length()==0)error("没有识别到文字，请换清晰的账单详情截图");
-                      else if(s.length()>20000)error("图片文字太多，请只截一笔账单");
-                      else event("image",s.toString());
-                  }).addOnFailureListener(e->error("本机识别失败，请换一张截图或输入文字"))
-                  .addOnCompleteListener(x->{bitmap.recycle();recognizing=false;if(reader!=null){reader.close();reader=null;}});
+                  });
             }catch(Exception|OutOfMemoryError e){runOnUiThread(()->{recognizing=false;if(reader!=null){reader.close();reader=null;}});error("读取图片失败，请裁剪到单笔详情再试");}
         });
+    }
+    private void readPicture(Bitmap bitmap,Text result){
+        List<Text.Line> lines=new ArrayList<>();
+        for(Text.TextBlock block:result.getTextBlocks())lines.addAll(block.getLines());
+        lines.removeIf(x->x.getBoundingBox()==null||x.getText().trim().isEmpty());
+        lines.sort(Comparator.comparingInt(a->a.getBoundingBox().centerY()));
+        StringBuilder s=new StringBuilder();
+        List<Integer> centers=new ArrayList<>();
+        List<Text.Line> group=new ArrayList<>();
+        int y=0;
+        for(Text.Line line:lines){
+            Rect rect=line.getBoundingBox();
+            if(!group.isEmpty()&&rect.centerY()-y>Math.max(4,rect.height()/2)){
+                join(s,group);centers.add(y);group.clear();
+            }
+            if(group.isEmpty())y=rect.centerY();
+            group.add(line);
+        }
+        if(!group.isEmpty()){join(s,group);centers.add(y);}
+        String original=s.toString();
+        if(s.length()>20000||s.length()==0){finishPicture(bitmap,original);return;}
+        String[] rows=original.split("\n");
+        OrderStrip strip=OrderStrip.find(rows,centers,bitmap.getWidth(),bitmap.getHeight());
+        if(strip==null){finishPicture(bitmap,original);return;}
+        try{
+            int w=strip.width,h=strip.height;
+            int[] pixels=new int[w*h];
+            bitmap.getPixels(pixels,0,w,strip.left,strip.top,w,h);
+            OrderStrip.enhance(pixels);
+            Bitmap region=Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888);
+            Bitmap crop=h<68?Bitmap.createScaledBitmap(region,2*w,2*h,true):region;
+            if(region!=crop)region.recycle();
+            reader.process(InputImage.fromBitmap(crop,0)).addOnCompleteListener(task->{
+                String text=original;
+                try{
+                    if(task.isSuccessful())text=strip.merge(rows,task.getResult().getText());
+                }finally{
+                    crop.recycle();
+                    finishPicture(bitmap,text);
+                }
+            });
+        }catch(RuntimeException|OutOfMemoryError ex){
+            finishPicture(bitmap,original);
+        }
+    }
+    private void finishPicture(Bitmap bitmap,String text){
+        bitmap.recycle();recognizing=false;
+        if(reader!=null){reader.close();reader=null;}
+        if(isDestroyed())return;
+        if(text==null)error("本机识别失败，请换一张截图或输入文字");
+        else if(text.trim().isEmpty())error("没有识别到文字，请换清晰的账单详情截图");
+        else if(text.length()>20000)error("图片文字太多，请只截一笔账单");
+        else event("image",text);
     }
     private static void join(StringBuilder s,List<Text.Line> group){
         group.sort(Comparator.comparingInt(a->a.getBoundingBox().left));

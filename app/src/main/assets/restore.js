@@ -35,7 +35,7 @@ const Restore=(()=>{
  function act(a){
    if(a==='codeEntry'){reset();goto('historyCode');return true}
    if(a==='file'){pick();return true}
-   if(a==='cancelImport'){reset();goto(db?'settings':'unlock');return true}
+   if(a==='cancelImport'){reset();goto(Navigation.previous(db?'settings':'unlock',['import','restore']));return true}
    if(a==='unlock'){
      const k=$('#key').value.trim();
      if(!k)throw Error('请填写导入码或密码');

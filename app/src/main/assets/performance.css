@@ -1,0 +1,95 @@
+/* Portfolio returns share the ledger's gain and loss colours. */
+.perf,.assetKey,.distribution,.assetPart{font-variant-numeric:tabular-nums}
+.pPresets,.perfTabs,.pScopes,.pseg{display:flex;align-items:stretch;min-width:0}
+.pPresets button,.pScopes button,.perfTabs button,.pseg button{flex:1 0 auto;position:relative;color:var(--muted);font-size:14px;font-weight:500;white-space:nowrap}
+.pPresets button[aria-pressed=true],.pScopes button[aria-pressed=true],.perfTabs button[aria-pressed=true]{color:var(--blue);font-weight:700}
+.pPresets{gap:8px;margin:-7px 0 10px}
+.pPresets button[aria-pressed=true]:after,.perfTabs button[aria-pressed=true]:after{content:'';position:absolute;bottom:0;height:3px;width:22px;border-radius:2px;background:var(--blue)}
+.pScopes{margin:12px 0 9px;gap:3px}
+.pScopes button{min-height:36px;padding:0 3px;border-radius:9px;font-size:13px}
+.pScopes button[aria-pressed=true]{background:var(--tint)}
+.perf .perfHero{padding:12px 17px 16px}
+.perfHero .spread button,.perfTools button,.perf .section button{font-size:13px;min-height:35px}
+.perfHero .spread button svg,.perf .section button svg{width:14px}
+.perf .perfNum{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:0 8px;margin:6px 0}
+.perfNum .total{font-size:30px;line-height:1.3;margin:0}
+.pRate{font-size:12px;color:var(--muted)}
+.pRate b{font-size:15px;color:var(--ink);display:inline-block}
+.perf .perfHero>small{font-size:12px}
+.perf .perfCal{padding:6px 10px 13px;overflow:hidden}
+.calBar{min-height:52px;gap:4px}
+.calNav,.monthJump{display:flex;align-items:center;justify-content:center;font-size:14px;margin:0;font-weight:600;color:var(--ink);white-space:nowrap}
+.calNav button{min-width:31px;min-height:40px}
+.calNav svg{width:16px;height:16px}
+.monthJump{position:relative;min-height:42px;cursor:pointer}
+.monthJump input{position:absolute;inset:0;opacity:0;margin:0;min-width:0;height:100%;width:100%}
+.pseg{background:var(--field);border-radius:10px;padding:3px}
+.pseg button{font-size:12px;min-height:29px;padding:0 9px;border-radius:8px}
+.pseg button[aria-pressed=true]{color:var(--blue);background:var(--sheet);box-shadow:0 1px 4px #13244d1a;font-weight:650}
+.pgrid{display:grid;gap:3px;text-align:center}
+.pgrid.seven{grid-template-columns:repeat(7,minmax(0,1fr))}
+.pgrid.five{grid-template-columns:repeat(5,minmax(0,1fr))}
+.pgrid.multi{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pgrid small{font-size:11px;padding:0 0 5px}
+.pcell{display:flex;flex-direction:column;gap:3px;min-width:0;border-radius:6px;min-height:49px;background:var(--field);line-height:1.15;position:relative;color:var(--muted);font-size:13px;font-weight:500}
+.pcell span{color:var(--ink)}
+.pcell b{font-size:clamp(10px,2.94vw,13px);font-family:var(--num);font-weight:600;letter-spacing:-.25px}
+.seven .pcell b{font-size:clamp(9px,2.55vw,12px)}
+.seven .pcell.tight b{font-size:clamp(8px,2.4vw,12px);letter-spacing:-.34px}
+.five .pcell.tight b{font-size:clamp(9px,2.72vw,13px)}
+.multi .pcell{min-height:60px}
+.pcell.gain{background:var(--up);color:var(--green)}
+.pcell.loss{background:var(--dn);color:var(--red)}
+.pcell.aside{background:transparent}
+.pcell.within{box-shadow:inset 0 0 0 1px var(--blue)}
+.pcell.chosen{background:var(--blue);color:var(--cta);box-shadow:none}
+.pcell.chosen span{color:inherit}
+.pcell.chosen.gain{background:var(--green)}
+.pcell.chosen.loss{background:var(--red)}
+.calFoot,.calKey{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;font-size:13px;color:var(--muted);padding:11px 2px 0}
+.calFoot b{font-size:15px}
+.calFoot small{margin-left:auto;font-size:12px}
+.calKey{font-size:11px;padding-top:3px}
+.perf .section{margin:15px 0 5px}
+.perf .section h2{font-size:17px}
+.perfRange{display:flex;flex-wrap:wrap;align-items:end;gap:6px;margin-bottom:10px}
+.perfRange label{min-width:0;flex:1 0 100px;margin:0}
+.perfRange input{min-width:0;padding:5px 3px;font-size:13px}
+.perfRange button{font-size:13px}
+.wallet{padding:7px 0}
+.wallet summary{font-size:14px;color:var(--blue);padding:8px 0}
+.wallet>.spread{font-size:14px;padding:10px 0 2px}
+.walletPiece{font-size:13px;margin:7px 0}
+.walletPiece small{font-size:12px}
+.portfolioScope{display:flex;justify-content:center;margin:0 0 12px}
+.portfolioScope .pseg{flex:1;max-width:390px;background:var(--tint)}
+.portfolioScope button{font-size:14px;min-height:36px}
+.assetRing{width:clamp(190px,56vw,240px);margin:10px auto 14px;position:relative;aspect-ratio:1}
+.assetRing svg{width:100%;height:100%;display:block;stroke:none;stroke-linecap:butt}
+.assetRing circle{cursor:pointer;stroke-linecap:butt}
+.assetRing .ringCenter{position:absolute;inset:18%;border-radius:50%;flex-direction:column;gap:1px;line-height:1.5}
+.assetRing strong{font-size:clamp(15px,4vw,18px);letter-spacing:-.4px;overflow-wrap:anywhere}
+.assetRing small{font-size:12px}
+.assetKey{display:grid;width:100%;grid-template-columns:10px minmax(0,1fr) auto 58px;gap:7px;align-items:center;font-size:14px;text-align:left;padding:0 4px;min-height:43px;font-weight:500}
+.assetKey svg{width:10px;height:10px;stroke:none}
+.assetKey+.assetKey,.assetPart+.assetPart{border-top:1px solid var(--line)}
+.assetKey b,.assetKey small{text-align:right;font-family:var(--num)}
+.assetKey small{font-size:13px}
+.assetKey[aria-pressed=true]{background:var(--tint);color:var(--blue);border-radius:8px}
+.assetPart{padding:14px 0;overflow-wrap:anywhere}
+.assetPart>.spread{font-size:13px;margin-top:4px}
+.assetPart small{font-size:12px}
+.assetPart .posTop b{flex-shrink:0}
+@media(max-width:370px){
+ .pScopes button,.pPresets button{font-size:12px;padding:0 2px}
+ .pScopes{gap:1px}
+ .perf .perfCal{padding:4px 6px 12px}
+ .calNav button{min-width:25px}
+ .monthJump{font-size:13px}
+ .calBar .pseg button{font-size:11px;padding:0 6px}
+ .pgrid{gap:2px}
+ .pcell{min-height:46px}
+ .perfNum .total{font-size:25px}
+ .assetKey{font-size:13px;grid-template-columns:9px minmax(0,1fr) auto 49px;gap:4px}
+ .assetKey small{font-size:12px}
+}

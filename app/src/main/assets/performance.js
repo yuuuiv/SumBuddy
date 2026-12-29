@@ -1,0 +1,272 @@
+'use strict';
+const PerformanceUI=(()=>{
+ const R=Returns,I=Insights,labels=['全账本','A 股','基金','美股','理财','汇率变动'];
+ const presets=['当日','本周','本月','今年','近一年','自定义'];
+ const tabs=['日收益','月收益','年收益','阶段收益'];
+ const pct=v=>v==null?'—':(v>0?'+':'')+v.toFixed(2)+'%';
+ const short=d=>d.slice(5).replace('-','/');
+ const tint=v=>v>0?'gain':v<0?'loss':'flat';
+ const iso=(y,m,d)=>new Date(Date.UTC(y,m,d)).toISOString().slice(0,10);
+ const mon=d=>d.slice(0,7)+'-01';
+ const monthEnd=d=>iso(+d.slice(0,4),+d.slice(5,7),0);
+ const cap=d=>d>L.day()?L.day():d;
+ const wide=(name,v)=>'<div class="spread"><span>'+esc(name)+'</span><strong class="num">'+v+'</strong></div>';
+ let state,source,prices,today,cache=new Map(),cash=false,selected='';
+ function reset(){state={day:L.day(),start:L.day(),end:L.day(),month:mon(L.day()),preset:0,tab:0,rate:false,scope:0}}
+ function entry(day){
+   if(day>today)return null;
+   if(!cache.has(day))cache.set(day,I.snapshot(db,day,m,prices));
+   return cache.get(day);
+ }
+ function days(start,end){
+   const a=[];
+   for(let d=start;d<=end;d=R.dayAdd(d,1))a.push(entry(d));
+   return a;
+ }
+ function aggregate(start,end,scope=state.scope){
+   const parts=days(start,end),n=parts.length;
+   const items=parts.map(x=>scope?x.groups[scope-1]:x).filter(x=>x.rows.length);
+   if(!items.length)return null;
+   const first=items[0],amount=L.round(items.reduce((sum,x)=>sum+x.total,0));
+   const rows=items.flatMap(x=>x.rows);
+   const missing=x=>x.missing.length||x.pending.length;
+   const incomplete=items.some(x=>scope?missing(x):x.groups.some(missing));
+   const partial=incomplete||!scope&&items.length<n||R.span(start,first.day||start)>6||R.span(items.at(-1).day||end,end)>6;
+   const base=scope?first.base:parts[0].base;
+   const annual=(!scope&&items.length!==n||scope&&partial||rows.some(x=>x.traded||scope&&x.wallet))?
+     null:R.annual(amount,base,n);
+   return {amount,annual,base,partial,count:items.length,estimate:rows.some(x=>x.backcast||x.term||x.parts>1||x.approx||x.basis)};
+ }
+ function contribution(start,end){
+   const parts=days(start,end),len=parts.length;
+   const groups=parts[0].groups.map((g,i)=>{
+     if(len===1)return {...g,focus:!!state.scope};
+     const map=new Map(),result=aggregate(start,end,i+1);
+     for(const day of parts)for(const x of day.groups[i].rows){
+       if(!map.has(x.id))map.set(x.id,{id:x.id,base:x.base,range:true,cny:0,count:0});
+       const row=map.get(x.id);
+       row.cny=L.round(row.cny+x.cny);row.count++;
+       if(x.traded)row.base=null;
+       row.annual=R.annual(row.cny,row.base,len);
+     }
+     const rows=[...map.values()].sort((a,b)=>Math.abs(b.cny)-Math.abs(a.cny));
+     return {key:g.key,label:g.label,rows,missing:[],pending:[],range:true,focus:!!state.scope,
+       count:result?.count||0,annual:result?.annual,total:result?.amount||0};
+   });
+   return state.scope?[groups[state.scope-1]]:groups;
+ }
+ function itemName(x){
+   const [k,g,mode]=x.id.split(':');
+   if(k==='f')return g+(mode==='cash'?' 现钞':' 现汇');
+   if(k==='div')return g+' 股息';
+   if(k==='d'||k==='i')return x.id.slice(2);
+   const t=m.securities?.find(t=>I.assetId(t)===x.id),p=m.positions?.[g];
+   return t?Market.name(t,p):p?.product||'持仓';
+ }
+ function reason(g,current){
+   const key=g.key;
+   if(g.range)return '无区间记录';
+   if(key==='us'||key==='cn'){
+     const us=key==='us',at=Market.marketNow(us,Date.now());
+     if([0,6].includes(new Date(state.end).getUTCDay()))return '周末休市';
+     if(current&&(at.slice(0,10)<state.end||at.slice(11)<'09:30:00'))return us?'美东未开盘':'尚未开盘';
+     return g.missing.length?'缺当日行情':'无持仓';
+   }
+   if(key==='wealth'&&g.missing.some(x=>x.includes('存期')))return '待补定存';
+   const limit=g.pending.map(x=>x.at).filter(Boolean).sort().pop();
+   if(limit)return limit===state.end?'缺前值':'净值至 '+short(limit);
+   if(g.missing.length)return key==='fx'?'缺参考牌价':'待补资料';
+   return '无当日记录';
+ }
+ function strip(name,options,active,cls='perfTabs'){
+   return '<div class="'+cls+'" role="group">'+options.map((label,i)=>'<button type="button" data-act="'+name+'" data-id="'+i+
+     '" aria-pressed="'+(i===active)+'">'+esc(label)+'</button>').join('')+'</div>';
+ }
+ function display(v,compact){
+   if(!v)return '—';
+   const x=state.rate?v.annual:v.amount;
+   if(x==null)return '—';
+   const a=Math.abs(x),s=x<0?'−':x>0?'+':'';
+   const body=a>=10000&&compact?(a/1e4).toFixed(a>=1e5?0:1)+'万':a.toFixed(compact&&state.rate&&a>=100?0:2);
+   return s+body+(state.rate?'%':'');
+ }
+ function tile(label,start,end,compact=false,outside=false){
+   const future=start>today,v=future||outside?null:aggregate(start,cap(end));
+   const selected=start===state.start&&cap(end)===state.end,within=!outside&&start>=state.start&&end<=state.end;
+   const cls='pcell '+(outside?'aside':v?tint(v.amount):'')+(display(v,compact).length>6?' tight':'')+(within?' within':'')+(selected?' chosen':'');
+   const full=label+' '+start+(v?' '+signed(v.amount)+(v.annual!=null?' 年化 '+pct(v.annual):''):' 暂无数据');
+   return '<button type="button" class="'+cls+'" aria-pressed="'+selected+'" aria-label="'+esc(full)+'" data-act="pickPeriod" data-id="'+start+'|'+end+
+     '"'+(future||outside?' disabled':'')+'><span>'+esc(label)+'</span>'+(future||outside?'':'<b>'+display(v,compact)+'</b>')+'</button>';
+ }
+ function calendar(delta){
+   const {month,scope,tab,rate}=state,year=+month.slice(0,4),mo=+month.slice(5,7);
+   const five=scope===1;
+   let name=year+'年'+mo+'月',grid='',first=month,last=monthEnd(month);
+   if(tab===0){
+     const offset=(new Date(month).getUTCDay()+6)%7;
+     const week=['一','二','三','四','五','六','日'].slice(0,five?5:7);
+     grid='<div class="pgrid '+(five?'five':'seven')+'">'+week.map(x=>'<small>周'+x+'</small>').join('');
+     const size=Math.ceil((offset+Number(last.slice(-2)))/7)*7;
+     for(let j=0;j<size;j++){
+       if(five&&j%7>=5)continue;
+       const d=R.dayAdd(month,j-offset);
+       grid+=tile(String(+d.slice(-2)),d,d,!five,d<month||d>last);
+     }
+     grid+='</div>';
+   }else if(tab===1){
+     first=year+'-01-01';last=year+'-12-31';name=year+' 年';
+     grid='<div class="pgrid multi">'+Array.from({length:12},(_,i)=>tile(i+1+' 月',iso(year,i,1),iso(year,i+1,0))).join('')+'</div>';
+   }else if(tab===2){
+     const y=+today.slice(0,4);
+     name='年度记录';first=y+'-01-01';last=today;
+     const years=new Set([y,...[db.asof,...(db.valuationDays||[]).map(x=>x.day),...Object.values(db.series||{}).map(x=>x[0]?.[0])].filter(Boolean).map(d=>+d.slice(0,4))]);
+     grid='<div class="pgrid multi">'+[...years].sort((a,b)=>b-a).map(i=>tile(i+' 年',i+'-01-01',i+'-12-31')).join('')+'</div>';
+   }else{
+     name='阶段收益';first=state.start;last=state.end;
+     grid='<div class="pgrid multi">'+[7,30,90,180,365].map(n=>tile('近 '+n+' 天',L.day(1-n),today)).join('')+
+       btn('perfPreset','自定义','pcell',5)+'</div>';
+   }
+   const sum=aggregate(first,cap(last)),canNext=last<today;
+   const move=(i,label,disabled)=>'<button type="button" data-act="moveMonth" data-id="'+i+'" aria-label="'+label+'"'+(disabled?' disabled':'')+'>'+ic(i<0?'back':'next')+'</button>';
+   const nav=tab<2?move(-1,'上'+(tab?'一年':'个月'),year<=2000)+'<label class="monthJump">'+name+
+     '<input id="monthJump" type="month" min="2000-01" max="'+today.slice(0,7)+'" value="'+month.slice(0,7)+'" aria-label="跳转月份"></label>'+move(1,'下'+(tab?'一年':'个月'),!canNext):name;
+   return '<section class="card perfCal">'+strip('perfTab',tabs,tab)+
+     '<div class="spread calBar">'+strip('perfMode',['收益额','年化率'],+rate,'pseg')+'<div class="calNav">'+nav+'</div></div>'+
+     grid+(tab<2?'<div class="calFoot"><span>'+name+'合计</span>'+(sum?delta(sum.amount)+(sum.annual!=null?'<small>年化 '+pct(sum.annual)+'</small>':''):'—')+'</div>':'')+
+     '<div class="calKey">'+(sum?sum.count+' 天有记录 · ':'')+'— 缺数据'+(sum?.partial?' · 含部分数据':'')+(five?' · 工作日':' · 含周末')+'</div></section>';
+ }
+ function render(section,delta){
+   if(!state||today&&today!==L.day())reset();
+   if(source!==db||today!==L.day()){source=db;today=L.day();prices=I.history(db);cache.clear()}
+   const {start,end,scope,preset}=state,result=aggregate(start,end);
+   const current=start===today;
+   const dates=start===end?end:start+' 至 '+end;
+   const titleText=scope?labels[scope]+'收益':'全账本估值变动';
+   const actions=btn('allocation','持仓分析 '+ic('next'));
+   const custom=preset===5?'<div class="card perfRange"><label>起始日<input type="date" id="perfFrom" value="'+start+'" max="'+today+'"></label>'+
+     '<label>截止日<input type="date" id="perfTo" value="'+end+'" max="'+today+'"></label>'+btn('perfApply','查看','soft')+'</div>':'';
+   const pull=WealthUI.canRead()&&(!db.returnBasis||!db.returnBasis.closes.some(b=>b.day===L.day(-1)));
+   const prompt=btn('wealthRead','从表格补齐收益依据 '+ic('next'),'soft full mt');
+   return head('估值变动',btn('quotes','估值与汇率'))+'<div class="perf" data-ledger-day="'+today+'">'+
+     strip('perfPreset',presets,preset,'pPresets')+custom+
+     '<section class="card folioTotal perfHero"><div class="spread"><strong>'+titleText+'</strong>'+actions+'</div>'+
+     '<small>'+dates+'</small><div class="perfNum"><div class="total">'+(result?delta(result.amount):'—')+'</div>'+
+     '<span class="pRate">单利年化 <b>'+pct(result?.annual)+'</b></span></div>'+
+     '<small>'+(result?(result.partial?'已知部分':'人民币合计')+(result.estimate?' · 含估算':'')+(result.annual==null?' · 年化依据不足':''):'这段时间还没有收益记录')+'</small></section>'+
+     (pull?prompt:'')+
+     strip('perfScope',labels,scope,'pScopes')+calendar(delta)+
+     title('收益贡献',btn('portfolio','持仓明细 '+ic('next')))+
+     '<div class="list valGroups">'+contribution(start,end).map(g=>section(g,current)).join('')+'</div>'+
+     '<div class="spread perfTools">'+btn('quotes',Pricing.summary()+ic('next'),'quoteStatus wrap')+
+     (!db.demo&&typeof App.priceHistory==='function'&&SheetUI.enabled()?btn('pastQuotes','<span id="pastStatus">'+esc(Pricing.historyNote()||'补历史行情')+'</span>'):'')+'</div>'+
+     (!pull&&WealthUI.canRead()?prompt:'')+
+     '<details class="how"><summary>收益和年化怎么算</summary>'+
+     '<p>全账本汇总五项。空白和横线不当作零。A 股按北京时间，美股按美东交易日。历史用未复权收盘价差乘期初股数，按已登记的买卖倒推股数。同日成交按成交价计入价差，结息单列。首次记录以前按持仓不变估算，未登记的分红和费用可能造成差额。</p>'+
+     '<p>基金按净值日计入。银行理财在两次净值间按自然日均摊，未披露的日期不外推。银行给出的当日收益优先。定存从起息日算到到期前一天。余额宝按已登记发放金额计入。以上均不增加流水。</p>'+
+     '<p>有前日记录的汇率按前日外币净额乘牌价差估算，对应资产收益按期末牌价折算。否则按本机留存牌价逐次累计。没有历史牌价时外币收益用最近可用汇率估算。</p>'+
+     '<p>单利年化＝期间收益 ÷ 期初金额 × 365 ÷ 区间自然日数。全账本用前日留存净资产，分类用期初市值，A 股含可识别的券商现金。短期年化可能很大，不能预测未来收益。资料不足时显示横线。</p></details></div>';
+ }
+
+ const palette=['#5966bf','#28a28c','#e89a54','#9a76c6','#52a0d0','#d46a74','#91b156','#a17b61','#8093a6','#c39849'];
+ function walletRows(items){
+   return items.map(w=>'<div class="walletPiece"><div class="spread"><span>'+esc(w.fund)+'</span><b class="num">'+money(w.amount)+'</b></div>'+
+     '<small>'+esc(w.date)+' · 七日年化 '+w.annual.toFixed(4)+'%</small></div>').join('');
+ }
+ function wallet(){
+   const items=R.allocation(m).groups.find(x=>x.key==='余额宝')?.rows;
+   if(!items)return '';
+   return '<details class="wallet"><summary>余额宝 · 已含在账户</summary>'+items.map(x=>wide(x.name,money(x.value))+walletRows(x.wallet)).join('')+
+     '<small>金额按截图日列示，七日年化不作当日入账依据。</small></details>';
+ }
+ function holding(x,total){
+   const t=x.t,b=t?.purchase||x.origin;
+   let info='';
+   if(t)info='<small class="fund">'+esc(t.c)+' · '+Dashboard.units(t,x.ccy)+'</small>';
+   if(x.cost!=null){
+     const gain=L.round(x.gain??(x.value-x.cost));
+     const days=b?R.span(b.start,(x.at||Market.latest(t).at).slice(0,10)):0;
+     const ann=R.annual(gain,x.cost,days);
+     info+=wide('成本',money(x.cost,x.ccy))+wide('持仓收益',signed(gain,x.ccy))+
+       (ann!=null?wide((b.estimated?'估算 · ':'')+days+' 天单利年化',pct(ann)):'');
+     if(b)info+='<small class="fund">'+esc(b.start)+' 起 · 截至 '+esc((x.at||Market.latest(t).at).slice(0,10))+'</small>';
+   }
+   if(x.term){
+     const d=Wealth.daily(x.term);
+     info+=wide('预计利息',money(x.term.interest,x.ccy))+wide('存期单利年化',pct(R.annual(x.term.interest,x.value,d.days)))+
+       '<small>'+x.term.start+' 至 '+x.term.end+'</small>';
+   }
+   if(x.wallet?.length)info+=walletRows(x.wallet);
+   return '<article class="assetPart"><div class="posTop"><strong class="wrap">'+esc(x.name)+'</strong><b class="num">'+money(x.cny)+'</b></div>'+
+     '<div class="spread"><small>'+esc(x.bank||'')+(x.ccy!=='CNY'?' · '+money(x.value,x.ccy):'')+'</small><small>占比 '+(x.cny*100/total).toFixed(2)+'%</small></div>'+info+'</article>';
+ }
+ function allocation(){
+   const {groups,total}=R.allocation(m,cash);
+   const top=head('持仓分析',btn('portfolio','持仓明细'))+
+     '<div class="portfolioScope">'+strip('cashScope',['仅投资','含现金及活期'],+cash,'pseg')+'</div>';
+   if(!total)return top+empty('暂无可分析的资产');
+   const focus=groups.find(x=>x.key===selected);
+   let offset=0;
+   const arcs=groups.map(({key,total:value},i)=>{
+     const size=value*100/total,chosen=!focus||focus.key===key;
+     const arc='<circle cx="80" cy="80" r="65" pathLength="100" fill="none" stroke="'+palette[i]+'" stroke-width="'+
+       (focus?.key===key?22:17)+'" stroke-dasharray="'+Math.max(.02,size-Math.min(.35,size*.1))+' 100" stroke-dashoffset="'+(-offset)+
+       '" opacity="'+(chosen?1:.35)+'" transform="rotate(-90 80 80)" data-act="pickAsset" data-id="'+i+'"/>';
+     offset+=size;return arc;
+   }).join('');
+   const rows=groups.map(({key,total:v},i)=>'<button class="assetKey" data-act="pickAsset" data-id="'+i+'" aria-pressed="'+(focus?.key===key)+'">'+
+     '<svg viewBox="0 0 12 12"><rect width="12" height="12" rx="3" fill="'+palette[i]+'"/></svg><span>'+esc(key)+'</span>'+
+     '<b>'+money(v)+'</b><small>'+(100*v/total).toFixed(2)+'%</small></button>').join('');
+   const name=cash?'资产合计':'投资合计';
+   return top+'<section class="card distribution"><div class="spread"><strong>按类型分布</strong><small>折合人民币</small></div>'+
+     '<div class="assetRing"><svg viewBox="0 0 160 160" role="img" aria-label="持仓类型占比">'+arcs+'</svg>'+
+     btn('allAssets','<small>'+esc(focus?.key||name)+'</small><strong class="num">'+money(focus?.total??total)+'</strong><small>'+
+       (focus?(100*focus.total/total).toFixed(2)+'% · 全部':groups.length+' 类资产')+'</small>','ringCenter')+'</div>'+rows+'</section>'+
+     '<p class="hint">按当前市值统计，不含负债和往来。余额宝、定存只计一次。点选类型查看明细。</p>'+
+     (focus?[focus]:groups).map(g=>title(esc(g.key),'<span class="num">'+money(g.total)+'</span>')+list(g.rows.map(x=>holding(x,total)).join(''))).join('');
+ }
+ function choose(start,end,preset=-1){
+   if(!Market.validDate(start)||!Market.validDate(end)||start>end||end>today||R.span(start,end)>1095)throw Error('请选择不超过三年且不晚于今天的区间');
+   Object.assign(state,{start,end,preset,month:mon(end)});
+ }
+ function act(k,d){
+   if(k==='allocation'){cash=false;selected='';goto('allocation');return true}
+   if(page==='allocation'){
+     if(k==='cashScope'){cash=!!+d;selected=''}
+     else if(k==='allAssets')selected='';
+     else if(k==='pickAsset'){
+       const name=R.allocation(m,cash).groups[+d]?.key;
+       selected=selected===name?'':name;
+     }else return false;
+     goto(page,false);return true;
+   }
+   if(page!=='valuation')return false;
+   switch(k){
+    case 'pastQuotes':Pricing.historyRequest(true);return true;
+    case 'perfPreset':{
+      const i=+d;
+      if(i===5){state.preset=i;break}
+      const f=i===4?{start:L.day(-364),end:today}:Period.dates(i?presets[i]:'今天',today);
+      choose(f.start,f.end,i);state.tab=0;break;
+    }
+    case 'perfApply':choose($('#perfFrom').value,$('#perfTo').value,5);break;
+    case 'pickPeriod':{
+      const [a,b]=d.split('|');choose(a,cap(b),a===today?0:-1);break;
+    }
+    case 'moveMonth':{
+      const y=+state.month.slice(0,4),i=+state.month.slice(5,7)-1;
+      state.month=mon(cap(iso(y,i+(state.tab?12:1)*Number(d),1)));break;
+    }
+    case 'perfScope':state.scope=+d;break;
+    case 'perfMode':state.rate=!!+d;break;
+    case 'perfTab':state.tab=+d;break;
+    default:return false;
+   }
+   goto(page,false);return true;
+ }
+ document.addEventListener('change',e=>{
+   if(e.target.id!=='monthJump'||!e.target.value)return;
+   const d=e.target.value+'-01';
+   if(Market.validDate(d)&&d<=today){state.month=d;goto(page,false)}
+ });
+ return {act,render,reason,reset,pct,itemName,allocation,wallet};
+})();

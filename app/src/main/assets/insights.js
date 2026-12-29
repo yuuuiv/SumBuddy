@@ -2,6 +2,7 @@
 // Valuation changes are stored locally, separate from ledger batches and sheet edits.
 const Insights=(()=>{
  const M=typeof module==='undefined'?Market:require('./market.js');
+ const R=typeof module==='undefined'?Returns:require('./returns.js');
  const ledger=()=>typeof module==='undefined'?Ledger:require('./ledger.js');
  const date=ms=>M.fmt(ms).slice(0,10);
  const fine=n=>Math.round(n*1e8)/1e8;
@@ -60,7 +61,31 @@ const Insights=(()=>{
        map.get(x.id).push(x);
      }
    }
-   for(const rows of map.values())rows.sort((a,b)=>b.at.localeCompare(a.at));
+   for(const t of d.securities||[]){
+     const id=assetId(t),points=d.series?.[M.key(t)]||[];
+     let rows=map.get(id)||[];
+     if(t.wm||kind(t)==='基金'){
+       const origin=R.origin(d,t),start=t.purchase?.start||origin?.start;
+       const byDate=new Map([[t.d.slice(0,10),{at:t.d.slice(0,10),now:t.p}]]);
+       if(start&&!origin?.at)byDate.set(start,{at:start,now:t.purchase?.price||origin.price});
+       if(t.last)byDate.set(t.last.at,{at:t.last.at,now:t.last.p});
+       for(const r of rows)byDate.set(r.at,r);
+       for(const [at,now] of points)if(!start||at>start)byDate.set(at,{at,now,archive:true});
+       if(origin?.at)byDate.set(origin.at,{at:origin.at,now:origin.nav,statement:true});
+       rows=[...byDate.values()].filter(v=>!start||v.at>=start);
+     }else{
+       const byDate=new Map(rows.filter(x=>x.close).map(x=>[x.at.slice(0,10),x]));
+       for(let i=1;i<points.length;i++){
+         const [at,now]=points[i],[from,close]=points[i-1];
+         if(R.span(from,at)>16||Math.abs(now/close-1)>.45)continue;
+         byDate.set(at,{at,now,close,archive:true});
+       }
+       map.set(id+'@',byDate);
+       rows=[...byDate.values()];
+     }
+     map.set(id,rows);
+   }
+   for(const [id,rows] of map)if(!id.endsWith('@'))rows.sort((a,b)=>b.at.localeCompare(a.at));
    return map;
  }
  // A day's trades affect both realized and unrealized P&L. Recompute from
@@ -68,21 +93,21 @@ const Insights=(()=>{
  function stocks(d,day,type,quotes,convert){
    const L=ledger(),rows=[],missing=[];
    for(const t of d.securities||[]){
-     if(kind(t)!==type||d.manualMarks?.[t.g]||day<t.d.slice(0,10))continue;
+     if(kind(t)!==type||d.manualMarks?.[t.g]||t.track&&day<t.d.slice(0,10))continue;
      const fills=t.fills||[],signed=f=>f.side==='买入'?f.q:-f.q;
      const q=fine(t.q-fills.filter(f=>f.date>day).reduce((n,f)=>n+signed(f),0));
      const today=fills.filter(f=>f.date===day);
      if(!q&&!today.length)continue;
      const id=assetId(t),last=t.last;
-     const cached=quotes.get(id)?.find(x=>x.close&&x.at.slice(0,10)===day);
-     const quote=last?.feed&&last.close&&last.at.slice(0,10)===day?
-       {close:last.close,now:last.p,at:last.at}:cached;
+     const cached=quotes.get(id+'@')?.get(day);
+     const live=last?.feed&&last.close&&last.at.slice(0,10)===day;
+     const quote=live&&(!cached?.archive||day===L.day())?{close:last.close,now:last.p,at:last.at}:cached;
      if(!quote){missing.push(t.n);continue}
      const {now,close,at}=quote;
      const opening=fine(q-today.reduce((n,f)=>n+signed(f),0));
      const trades=today.reduce((n,f)=>n+signed(f)*(now-f.price),0);
      const change=fine(opening*(now-close)+trades),ccy=d.positions[t.g].ccy;
-     rows.push({id,ccy,old:close,now,at,q,opening,traded:today.length,change,cny:convert(ccy,change,cached)});
+     rows.push({id,ccy,old:close,now,at,q,opening,backcast:day<t.d.slice(0,10),traded:today.length,change,cny:convert(ccy,change,cached?.archive?null:cached)});
    }
    const total=L.round(rows.reduce((n,x)=>n+x.cny,0));
    const value=L.round(rows.reduce((n,x)=>n+L.round(x.q*x.now),0));
@@ -92,28 +117,51 @@ const Insights=(()=>{
  const W=typeof module==='undefined'?Wealth:require('./wealth.js');
  function nav(d,t,day,quotes,convert,group){
    const id=assetId(t),ccy=d.positions[t.g].ccy,all=quotes.get(id)||[];
-   const points=[...all];
-   if(t.last&&!points.some(x=>x.at===t.last.at))points.push({at:t.last.at,now:t.last.p});
-   if(!points.some(x=>x.at===t.d.slice(0,10)))points.push({at:t.d.slice(0,10),now:t.p});
-   // The previous observation is an actual NAV with a date, never a cost or a balance.
-   const now=points.filter(v=>v.at>=day).sort((a,b)=>a.at.localeCompare(b.at))[0];
-   const prior=now&&points.filter(v=>v.at<now.at).sort((a,b)=>b.at.localeCompare(a.at))[0];
-   const from=now?.from||(now?.old==null||now.old===prior?.now?prior?.at:null),old=now?.from?now.old:prior?.now;
+   // A new disclosure can split an earlier multi-day interval. Use each
+   // adjacent pair once, including a confirmed opening if the bank supplied it.
+   const points=all;
+   const origin=R.origin(d,t);
+   if(origin?.paid===day){
+     const change=origin.payout;
+     group.rows.push({id,ccy,statement:true,at:day,navDate:origin.at,q:t.q,now:origin.nav,
+       old:origin.nav-change/t.q,change,cny:convert(ccy,change,null)});
+     return;
+   }
+   let i=0;
+   while(i<points.length&&points[i].at>=day)i++;
+   const now=points[i-1],prior=now&&points[i];
+   // An explicitly dated bank payout takes precedence over interpolating
+   // the same NAV increase across the preceding interval.
+   if(now?.statement&&prior&&Math.abs((now.now-prior.now)*t.q-origin.payout)<.015){
+     group.pending.push({id,t,at:prior.at,p:prior.now,reason:'已归入 '+origin.paid.slice(5)+' 银行收益'});return;
+   }
+   const split=prior&&(!now?.from||prior.at>=now.from);
+   const from=split?prior.at:now?.from,old=split?prior.now:now?.old;
    const days=from?W.span(from,now.at):0;
-   const oneSession=days===1||days===3&&new Date(now.at).getUTCDay()===1;
+   const oneSession=days===1||days===3&&new Date(now.at).getUTCDay()===1||
+     now?.archive&&prior?.archive&&days<=16;
    if(!days||from>=day||!t.wm&&(day!==now.at||!oneSession)){
-     const previous=points.filter(x=>x.at<=day).sort((a,b)=>b.at.localeCompare(a.at))[0];
+     const previous=points.find(x=>x.at<=day);
      group.pending.push({id,t,at:previous?.at,p:previous?.now,
        reason:!t.wm&&now?.at===day&&days>1?'缺前一交易日净值':previous?.at===day?'缺上期净值':'待披露'});
      return;
    }
-   const q=now.q??t.q,parts=t.wm?days:1,change=fine((now.now-old)*q/parts);
-   group.rows.push({id,q,ccy,old,now:now.now,at:now.at,from,parts,change,cny:convert(ccy,change,parts===1?now:null)});
+   const q=now.q??t.q,parts=t.wm?days:1;
+   const paid=now.statement?origin.payout:0;
+   const change=fine(((now.now-old)*q-paid)/parts);
+   group.rows.push({id,q,ccy,old,now:now.now,at:now.at,from,paid,parts,backcast:!t.purchase&&day<t.d.slice(0,10),change,cny:convert(ccy,change,parts===1?now:null)});
  }
- function snapshot(d,day,live){
-   const L=ledger(),quotes=history(d),b=d.valuationDays?.find(v=>v.day===day);
+ function snapshot(d,day,live,quotes=history(d)){
+   const L=ledger(),b=d.valuationDays?.find(v=>v.day===day);
+   const fxRows=R.exchange(d,day),marks=d.returnBasis?.closes||[];
+   const start=R.dayAdd(day,-1),previous=marks.find(x=>x.day===start);
+   const end=marks.find(x=>x.day===day);
+   const current=day===L.day();
    function rate(c){
      if(c==='CNY')return 1;
+     const fixed=fxRows.find(x=>x.ccy===c);
+     if(fixed)return fixed.now;
+     if(end?.[c]&&!current)return end[c][0];
      const id='f:'+c+':spot';
      for(const entry of d.valuationDays||[]){
        if(entry.day>day)continue;
@@ -126,6 +174,7 @@ const Insights=(()=>{
    // with the exchange close at the opening rate, retaining only the FX timing.
    function convert(c,change,x){
      if(c==='CNY')return L.round(change);
+     if(fxRows.some(r=>r.ccy===c))return L.round(change*rate(c));
      if(!x||!b?.rows.includes(x))return L.round(change*rate(c));
      const open=b.rows.find(r=>r.id==='f:'+c+':spot')?.old||rate(c);
      return L.round(x.cny+(change-x.change)*open);
@@ -136,7 +185,7 @@ const Insights=(()=>{
    const [cn,fund,us,wealth,exchange]=groups;
    for(const g of [cn,us])Object.assign(g,stocks(d,day,g.label,quotes,convert));
    for(const t of d.securities||[]){
-     if(d.manualMarks?.[t.g]||day<t.d.slice(0,10)||!t.q)continue;
+     if(d.manualMarks?.[t.g]||!t.q||day<(t.purchase?.start||R.origin(d,t)?.start||quotes.get(assetId(t))?.at(-1)?.at||t.d.slice(0,10)))continue;
      if(t.wm||kind(t)==='基金')nav(d,t,day,quotes,convert,t.wm?wealth:fund);
    }
    for(const [i,p] of (d.positions||[]).entries()){
@@ -158,18 +207,43 @@ const Insights=(()=>{
      if(!a.debt&&a.b>0&&/定存|定期存款/.test(a.n)&&!d.termDeposits?.some(x=>x.name===a.n))
        wealth.missing.push(a.n+' · 待补存期和利息');
    }
-   // Keep the tick-by-tick net exposure, including foreign cash and liabilities.
+   R.incomes(d,live,day,cn,wealth);
+   for(const x of d.returnBasis?.dividends||[]){
+     if(x.date!==day)continue;
+     const g=x.ccy==='USD'?us:cn;
+     g.rows.push({id:'div:'+x.c,dividend:x.c,at:day,change:x.amount,ccy:x.ccy,cny:convert(x.ccy,x.amount,null)});
+   }
+   exchange.rows.push(...fxRows);
    for(const x of b?.rows||[]){
-     if(!x.id.startsWith('f:')||x.at.slice(0,10)!==day)continue;
+     if(!x.id.startsWith('f:')||x.at.slice(0,10)!==day||fxRows.some(r=>r.ccy===x.ccy))continue;
      exchange.rows.push({...x,cny:L.round(x.cny)});
+   }
+   for(const c of M.request(d).currencies)
+     if(!exchange.rows.some(x=>x.ccy===c))exchange.missing.push(c+' · 缺当日或前日牌价');
+   for(const g of [cn,us,fund,wealth]){
+     for(const x of g.rows){
+       if(x.income||x.dividend)continue;
+       const base=x.term?.principal??(x.old*(x.opening??x.q));
+       x.base=L.round(base*rate(x.ccy));
+       x.annual=x.traded?null:R.annual(x.change,base,1);
+       if(x.ccy!=='CNY'&&!current&&!end?.[x.ccy]&&!b?.rates?.[x.ccy])x.approx=true;
+     }
+   }
+   const cash=(live||d).accounts.filter(a=>!a.debt&&a.ccy==='CNY'&&/证券现金|东方财富现金|券商现金/.test(a.n));
+   if(cn.rows.length&&cash.length===1){
+     const received=(d.returnBasis?.interest||[]).filter(x=>x.name===cash[0].n&&x.date>=day).reduce((s,x)=>s+x.amount,0);
+     cn.cash=L.round(cash[0].b-received);
    }
    for(const g of groups){
      g.rows.sort((a,b)=>Math.abs(b.cny)-Math.abs(a.cny));
      g.total=L.round(g.rows.reduce((n,x)=>n+x.cny,0));
+     g.base=L.round(g.rows.reduce((s,x)=>s+(x.base||0),g.cash||0));
+     g.annual=g.rows.some(r=>r.traded||r.wallet)||g.missing.length||g.pending.length?null:R.annual(g.total,g.base,1);
    }
    const rows=groups.flatMap(g=>g.rows);
    const at=b?.at||(rows.length?day:undefined);
-   return {day,at,rows,groups,total:L.round(groups.reduce((n,g)=>n+g.total,0))};
+   const base=previous?.net||null;
+   return {day,at,rows,groups,base,total:L.round(groups.reduce((n,g)=>n+g.total,0))};
  }
  // Called only on a quote/price commit. A receipt, transfer, purchase or sync never creates a return.
  // Δ(VR) = ΔV * previous rate + new exposure * ΔR. Re-evaluate exposure at each tick.
@@ -234,6 +308,6 @@ const Insights=(()=>{
    }
    return {...next,valuationDays:buckets.sort((a,b)=>b.day.localeCompare(a.day)).slice(0,30)};
  }
- return {kind,unit,assetId,validate,dueDate,repayments,mergeDates,snapshot,mainland,track};
+ return {history,kind,unit,assetId,validate,dueDate,repayments,mergeDates,snapshot,mainland,track};
 })();
 if(typeof module!=='undefined')module.exports=Insights;

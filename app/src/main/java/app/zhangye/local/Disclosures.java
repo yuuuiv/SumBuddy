@@ -17,7 +17,7 @@ final class Disclosures {
     private static final String PAGE="https://"+HOST+"/netWorthDisclosureDetails?type=02&id=";
     private static final Pattern KEY=Pattern.compile("ic[A-Z0-9]{6,20}_[0-9]{22}_Z[0-9]{13}");
     private static final Pattern RESULT=Pattern.compile("[0-9]{1,5}\\.[0-9]{1,8}\\|0\\|[0-9]{4}-[0-9]{2}-[0-9]{2}");
-    private static final String READ="(()=>{ const lines=document.body?.innerText.replace(/\\s/g,'')||''; if(!lines.includes('产品登记编码：__REG__,币种：美元'))return ''; const table=Array.from(document.querySelectorAll('table')).find(t=>Array.from(t.rows[0]?.cells||[]).slice(0,3).map(c=>c.textContent.trim()).join('|')==='份额代码|净值日期|份额净值'); if(!table)return ''; const hits=Array.from(document.querySelectorAll('tr')).slice(0,80).map(r=>Array.from(r.cells).slice(0,3).map(c=>c.textContent.trim())).filter(r=>r[0]==='__CODE__'&&/^\\d{4}-\\d\\d-\\d\\d$/.test(r[1])&&/^\\d{1,5}\\.\\d{1,8}$/.test(r[2])).sort((a,b)=>b[1].localeCompare(a[1])); if(!hits.length||hits.some(r=>r[1]===hits[0][1]&&r[2]!==hits[0][2]))return ''; return hits[0][2]+'|0|'+hits[0][1];})()";
+    private static final String READ="(()=>{ const lines=document.body?.innerText.replace(/\\s/g,'')||''; if(!lines.includes('产品登记编码：__REG__,币种：美元'))return ''; const table=Array.from(document.querySelectorAll('table')).find(t=>Array.from(t.rows[0]?.cells||[]).slice(0,3).map(c=>c.textContent.trim()).join('|')==='份额代码|净值日期|份额净值'); if(!table)return ''; const hits=Array.from(document.querySelectorAll('tr')).slice(0,80).map(r=>Array.from(r.cells).slice(0,3).map(c=>c.textContent.trim())).filter(r=>r[0]==='__CODE__'&&/^\\d{4}-\\d\\d-\\d\\d$/.test(r[1])&&/^\\d{1,5}\\.\\d{1,8}$/.test(r[2])).sort((a,b)=>b[1].localeCompare(a[1])); if(!hits.length||hits.some(r=>r[1]===hits[0][1]&&r[2]!==hits[0][2]))return ''; return hits.slice(0,40).map(r=>r[2]+'|0|'+r[1]).join(';');})()";
     private final Activity activity;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Queue<String> pending=new ArrayDeque<>();
@@ -74,8 +74,13 @@ final class Disclosures {
             if(ended||reader!=v)return;
             String price="";
             try{Object parsed=new JSONTokener(result).nextValue();if(parsed instanceof String)price=(String)parsed;}catch(Exception ignored){}
-            if(RESULT.matcher(price).matches()&&page.equals(v.getUrl())){
-                output.append(ref[0]).append('|').append(price).append('\n');
+            String[] points=price.split(";");
+            if(points.length<=40&&RESULT.matcher(points[0]).matches()&&page.equals(v.getUrl())){
+                output.append(ref[0]).append('|').append(points[0]).append('\n');
+                for(String point:points)if(RESULT.matcher(point).matches()){
+                    String[] row=point.split("\\|");
+                    output.append('#').append(ref[0]).append('|').append(row[2]).append('|').append(row[0]).append('\n');
+                }
                 handler.post(this::next);
             }else handler.postDelayed(()->read(v,ref,page),650);
         });

@@ -354,6 +354,18 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{if(!isDestroyed())paintChrome(tone);});
             return true;
         }
+        private final java.util.concurrent.atomic.AtomicBoolean loadingHistory=new java.util.concurrent.atomic.AtomicBoolean();
+        @JavascriptInterface public boolean priceHistory(String symbols) {
+            if(!sheets.enabled()||!loadingHistory.compareAndSet(false,true))return false;
+            prices.execute(()->{
+                String result="";
+                try{result=MarketHistory.fetch(symbols);}catch(Exception ignored){}
+                finally{loadingHistory.set(false);}
+                final String data=result;
+                if(!prices.isShutdown())runOnUiThread(()->{if(!isDestroyed())event("priceHistory",data);});
+            });
+            return true;
+        }
         @JavascriptInterface public boolean quotes(String publicCodes,String publicPages,boolean fx){
             if(!sheets.enabled()||!querying.compareAndSet(false,true))return false;
             runOnUiThread(()->{

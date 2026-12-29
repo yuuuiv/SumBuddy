@@ -86,7 +86,7 @@ function goto(p,top=true,tabClick=false,forward=false){
  nav.innerHTML=tab?`<i class="navCursor" data-at="${pages.indexOf(tab)}" aria-hidden="true"></i>`+pages.map(([k,i,t])=>btn('tab',`<b>${ic(i)}</b>${t}`,k===p?'selected':'',k)).join(''):'';
  view.className=tab?'':'solo';
  let html=({termList:WealthUI.listPage,termEdit:WealthUI.editor,wealthReview:WealthUI.review,tradeLog:TradeUI.log,tradeEdit:TradeUI.editor,tradeReview:TradeUI.review,tradeSheet:TradeUI.sheet,undoTrade:TradeUI.undoPage,
- home,bankCard,worth:Dashboard.worth,portfolio:Dashboard.portfolio,valuation:Dashboard.valuation,repay:Dashboard.repay,repayDetail:Dashboard.repayDetail,sheet:SheetUI.panel,sheetLink:SheetUI.panel,xyShip:Sales.shipment,xyChoose:Sales.choose,subs:SubUI.overview,subEditor:SubUI.editor,subPlan:SubUI.planReview,subPayment:SubUI.payment,subReceipt:SubUI.payReview,history:historyPage,friends,assets,settings,edit,review:preview,detail:RecordUI.detail,unlock,restore,historyCode:Restore.entry,import:unlock,backup,export:outbox,undo,ai:inbox,quotes:LocalUI.pricePage,localForm:LocalUI.render,localReview:LocalUI.reviewLocal,mark:markPage,markPreview:markPage,categories:categorySettings,catEditor:editCategory,oneCat:singleCategory,oldCats:recommendPage,leave})[p]();
+ home,bankCard,worth:Dashboard.worth,portfolio:Dashboard.portfolio,valuation:Dashboard.valuation,allocation:PerformanceUI.allocation,repay:Dashboard.repay,repayDetail:Dashboard.repayDetail,sheet:SheetUI.panel,sheetLink:SheetUI.panel,xyShip:Sales.shipment,xyChoose:Sales.choose,subs:SubUI.overview,subEditor:SubUI.editor,subPlan:SubUI.planReview,subPayment:SubUI.payment,subReceipt:SubUI.payReview,history:historyPage,friends,assets,settings,edit,review:preview,detail:RecordUI.detail,unlock,restore,historyCode:Restore.entry,import:unlock,backup,export:outbox,undo,ai:inbox,quotes:LocalUI.pricePage,localForm:LocalUI.render,localReview:LocalUI.reviewLocal,mark:markPage,markPreview:markPage,categories:categorySettings,catEditor:editCategory,oneCat:singleCategory,oldCats:recommendPage,leave})[p]();
  if(tab){
    const count=pending.length;
    html=`<header>${p==='home'?brand:`<h1>${tab[2]}</h1>`}${count?btn('read','待看草稿 '+count+ic('next'),'pill'):db.demo?'<span class="pill">演示账本</span>':seal}</header>`+html;
@@ -111,6 +111,7 @@ function goto(p,top=true,tabClick=false,forward=false){
  if(p==='settings')size();
  Motion.show(point&&!tabClick?null:prior,p);
  if([`assets`,`home`,`quotes`,`portfolio`,`valuation`].includes(p))setTimeout(Pricing.check,50);
+ if(p==='valuation')setTimeout(()=>Pricing.historyRequest(),120);
 }
 function unlock(){return page==='import'?Restore.password():LocalUI.onboarding()}
 
@@ -493,7 +494,7 @@ function checkAck(){if($('#ack')&&!$('#ack').checked)throw Error('请先核实�
 function act(a,d,button=null){
  if(working)return;
  Motion.before(a,button);
- if(WealthUI.act(a,d)||RecordUI.act(a,d)||Dashboard.act(a,d)||Pricing.act(a)||SheetUI.act(a,d)||Sales.act(a,d))return;
+ if(PerformanceUI.act(a,d)||WealthUI.act(a,d)||RecordUI.act(a,d)||Dashboard.act(a,d)||Pricing.act(a)||SheetUI.act(a,d)||Sales.act(a,d))return;
  if(TradeUI.act(a,d)||SubUI.act(a,d))return;
  if(Restore.act(a))return;
  if(LocalUI.actLocal(a,d))return;

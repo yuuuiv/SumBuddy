@@ -27,8 +27,15 @@ final class WealthSheetTest {
             row(46388,"1/1 开立，12 个月，年利率 2%。预计利息 2.00 美元。其他备注不应返回"));
         JSONObject item=row("00ZZ0000","工银理财·样本",100,"USD",1.01,101,0,0,0,0,46111,"不应返回","中国工商银行");
         item.getJSONArray("values").getJSONObject(0).put("note","不应返回。工银披露页 ID "+"1".repeat(22)+"，登记编码 Z"+"2".repeat(13)+"。");
+        JSONObject wallet=row("余额宝测试","","投资","","CNY",200);
+        wallet.getJSONArray("values").getJSONObject(0).put("note","余额宝基金 2026-01-05，示例货币，金额 CNY 200.00，七日年化 1.2000%。不应返回");
+        names.getJSONArray("rowData").put(wallet);
+        JSONObject bank=row("EXAMPLE","样本美元",100);
+        bank.getJSONArray("values").getJSONObject(0).put("note","申购日 2025-01-01，本金 USD 100.00。银行持仓详情　份额 100.00，净值日 2026-01-05，单位净值 1.030000，参考市值 USD 103.00，持仓收益 USD 3.00，收益日 2026-01-06，最新收益 USD 0.10。");
         JSONObject raw=new JSONObject().put("sheets",new JSONArray()
-            .put(tab("持仓明细",block(1,row("不应返回"),item))).put(tab("账户余额",dates,names)));
+            .put(tab("持仓明细",block(1,row("不应返回"),item,bank))).put(tab("账户余额",dates,names))
+            .put(tab("收支流水",block(0,row("日期","账户","原币金额","类型"),
+              row(46027,"余额宝测试",.05,"利息"),row(46027,"余额宝测试",20,"转账"),row(46027,"不应返回",5,"利息")))));
         JSONObject parsed=WealthSheet.read((path,body)->{
             String q=URLDecoder.decode(path,"UTF-8");
             ok(body==null&&q.startsWith("?ranges=")&&!path.contains("batchUpdate")&&q.contains("'持仓明细'!B5:N100")
@@ -36,6 +43,9 @@ final class WealthSheetTest {
             return raw;
         });
         ok(!parsed.toString().contains("不应返回"));
+        JSONObject basis=parsed.getJSONObject("basis");
+        ok(basis.getJSONArray("interest").length()==1&&basis.getJSONArray("wallet").length()==1);
+        ok(basis.getJSONArray("origins").getJSONObject(0).getDouble("payout")==.10);
         JSONArray dep=parsed.getJSONArray("deposits"),funds=parsed.getJSONArray("products");
         ok(dep.length()==1&&dep.getJSONObject(0).getString("terms").contains("2.00 美元"));
         ok(funds.length()==1&&funds.getJSONObject(0).getString("disclosure").length()==22);

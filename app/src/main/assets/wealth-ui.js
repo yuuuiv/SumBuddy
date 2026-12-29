@@ -49,16 +49,21 @@ const WealthUI=(()=>{
  document.addEventListener('input',e=>{if(page==='termEdit'&&/^term/.test(e.target.id))paint()});
  function review(){
    const {added,skips,kept}=preview;
-   const rows=added.map(({term,t,before})=>{
+   const rows=added.map(({term,t,before,basis})=>{
+     if(basis)return '<div class="changeLine"><strong>收益和持仓依据</strong><small class="fund">收盘参考 '+basis.closes.length+' 天 · 持仓成本 '+basis.costs.length+' 项</small>'+
+       (basis.origins||[]).map(x=>'<div>'+esc(x.c+' · '+x.start)+' · 本金 '+money(x.principal,x.at?'USD':'CNY')+(x.at?'<br>银行参考市值 '+money(x.value,'USD')+' · '+x.at:'')+'</div>').join('')+
+       (basis.dividends||[]).map(x=>'<div>'+esc(x.date+' '+x.c)+' 股息 '+money(x.amount,x.ccy)+'</div>').join('')+
+       basis.interest.map(x=>'<div>'+esc(x.date+' '+x.name)+' 利息 '+money(x.amount)+'</div>').join('')+
+       basis.wallet.map(x=>'<div>'+esc(x.name+' · '+x.fund)+' '+money(x.amount)+'</div>').join('')+'</div>';
      if(term)return '<div class="changeLine"><strong>'+esc(term.name)+'</strong><div>预计利息 '+money(term.interest,term.ccy)+'</div><small>'+summary(term)+'</small></div>';
      const v=Market.latest(t);
      return '<div class="changeLine"><strong class="wrap">'+esc(t.n)+'</strong><div class="posUnits">'+Dashboard.units(t,'USD')+'</div>'+
-       '<small>'+esc(t.c)+' · '+esc(v.at)+'</small><div>'+money(before,'USD')+' → '+money(Market.aum(t),'USD')+'</div></div>';
+       '<small>'+esc(t.c)+' · '+esc(v.at)+'</small>'+(t.purchase?'<div>确认日 '+esc(t.purchase.start)+' · 本金 '+money(t.purchase.principal,'USD')+'</div>':'')+'<div>'+money(before,'USD')+' → '+money(Market.aum(t),'USD')+'</div></div>';
    }).join('');
    return head('核对理财资料')+(rows?list(rows):empty('暂无可补齐的理财资料'))+
      (kept.length?note(kept.map(esc).join('<br>')):'')+(skips.length?note(skips.map(esc).join('<br>'),true):'')+
      note(preview.photo?'将份额和净值补入原持仓，不重复增加本金。截图不含披露编号，可从表格补齐后自动查询。':
-       '仅补充本机同名账户的定存日息和匹配的工银理财资料。保留较新的净值，不增加现金或收入，不回写表格。')+
+       '只补充本机的存期、理财资料和收益依据。保留较新的净值，不增加现金或收入，不回写表格。')+
      (rows?rowActions('back','wealthSave','确认补齐 '+added.length+' 项'):'');
  }
  function act(k,id){
@@ -95,5 +100,5 @@ const WealthUI=(()=>{
    preview={snapshot:db,data,added:[{t,before:m.positions[t.g].value}],skips:[],kept:[],photo:true};
    goto('wealthReview');
  }
- return {termLine,tools,listPage,editor,review,act,receive,photo,back:()=>{if(page==='wealthReview')preview=null}};
+ return {canRead,termLine,tools,listPage,editor,review,act,receive,photo,back:()=>{if(page==='wealthReview')preview=null}};
 })();

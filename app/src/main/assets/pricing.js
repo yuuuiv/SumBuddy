@@ -2,6 +2,33 @@
 const Pricing=(()=>{
  const interval=15*60000,retry=2*60000;
  let pendingFx=null;
+ let past=null,historyNote='',retryAt=0;
+ function historyRequest(manual=false){
+   if(page!=='valuation'||!safe()||!enabled()||!App.priceHistory||past||!manual&&db.autoPrices===false)return;
+   const {symbols}=Market.request(db),now=Date.now();
+   if(!symbols)return;
+   if(!manual&&(now<retryAt||db.seriesStamp===L.day()&&db.seriesSymbols===symbols))return;
+   retryAt=now+retry;
+   const task={symbols,asof:db.asof};
+   try{
+     past=task;
+     if(!App.priceHistory(symbols))throw Error();
+     historyNote='正在补历史行情';
+   }catch(_){past=null;historyNote='历史行情暂不可用'}
+   const n=$('#pastStatus');if(n)n.textContent=historyNote;
+ }
+ function historyDone(){
+   const task=past;
+   if(task?.raw==null||active||waiting||!safe())return;
+   past=null;
+   if(!enabled()||task.asof!==db.asof||Market.request(db).symbols!==task.symbols)return;
+   try{
+     const {data,count}=Returns.merge(db,task.raw),expected=task.symbols.split(',').length;
+     if(count)persist({...data,seriesStamp:count===expected?L.day():null,seriesSymbols:task.symbols});
+     historyNote=count?'已补 '+count+' / '+expected+' 项行情':'未取到历史行情';
+   }catch(_){historyNote='未能保存历史行情'}
+   updateView();
+ }
  let until=0,active=null,waiting=null,report=null,message='',basis=null;
  const enabled=()=>!!db&&!db.demo&&SheetUI.enabled()&&typeof App.quotes==='function';
  const hasData=()=>{const q=Market.request(db);return !!(q.symbols||q.disclosures||q.currencies.length)};
@@ -17,24 +44,33 @@ const Pricing=(()=>{
  }
  function reset(){
   if(active)active.ignored=true;
+  past=null;historyNote='';retryAt=0;
   waiting=null;pendingFx=null;basis=null;until=0;report=null;message='';
  }
  function check(manual=false){
   if(!safe()||!db)return;
   Dashboard.rollover();
   if(!enabled())return;
+  historyDone();
   const now=Date.now();
   if(waiting){
    const {snapshot,raw,started}=waiting;
    waiting=null;
    if(snapshot===db&&now-started<retry){
     try{
-     report=Market.inspect(db,raw,now);
-     if(report.num)persist(Insights.track(m,{...db,...report.patch,marketChecked:now},now));
+     const lines=raw.split('\n'),prices=lines.filter(x=>!x.startsWith('#')).join('\n');
+     const archive=lines.filter(x=>x.startsWith('#')).map(x=>x.slice(1)).join('\n');
+     report=Market.inspect(db,prices,now);
+     let updated=report.num?Insights.track(m,{...db,...report.patch,marketChecked:now},now):db;
+     if(archive){
+       const merged=Returns.merge(updated,archive,now);
+       if(merged.count&&JSON.stringify(updated.series)!==JSON.stringify(merged.data.series))updated=merged.data;
+     }
+     if(updated!==db)persist(updated);
      message='';
      if(report.failed)until=now+retry;
     }catch(e){report=null;message='本次更新失败，已保留原估值';until=now+retry}
-    updateView();return;
+    updateView();historyDone();return;
    }
    until=0;
   }
@@ -72,6 +108,7 @@ const Pricing=(()=>{
  }
  function receive(key,raw){
   if(key==='foreground'){setTimeout(check,60);return true}
+  if(key==='priceHistory'){if(past){past.raw=raw;historyDone()}return true}
   if(key!=='prices')return false;
   const task=active,req=pendingFx;active=null;
   if(req){
@@ -128,5 +165,5 @@ const Pricing=(()=>{
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(check,100)});
  if(typeof setInterval==='function')setInterval(check,60000);
- return {requestFx,check,receive,act,reset,summary,panel,line,fxLine,state};
+ return {historyRequest,historyNote:()=>historyNote,requestFx,check,receive,act,reset,summary,panel,line,fxLine,state};
 })();

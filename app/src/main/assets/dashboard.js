@@ -1,7 +1,7 @@
 'use strict';
 const Dashboard=(()=>{
  const I=Insights;
- let period='今天',group=-1,selectedDay='',repayIndex=-1;
+ let period='今天',group=-1,repayIndex=-1;
  const short=s=>s.slice(5).replace('-','/');
  const color=v=>v>0?'positive':v<0?'negative':'';
  const total=()=>L.round((m.positions||[]).reduce((v,p)=>v+p.cny,0));
@@ -142,7 +142,7 @@ const Dashboard=(()=>{
    const top=head('持仓明细',btn('quotes','估值与汇率'))+
     '<div class="card folioTotal"><small>'+esc(specific?specific.bank:'总市值')+' · 折合人民币</small><div class="total wrap">'+money(specific?specific.cny:total())+'</div>'+
     (specific?btn('allHoldings','查看全部持仓 '+ic('next')):'')+'</div>';
-   return top+TradeUI.actions()+(positions.length?positions.map((p,g)=>{
+   return top+btn('allocation','持仓分析 · 按类型查看 '+ic('next'),'soft full mt')+TradeUI.actions()+(positions.length?positions.map((p,g)=>{
      if(specific&&g!==group)return '';
      const entries=(m.securities||[]).map((t,i)=>[t,i]).filter(([t])=>t.g===g&&!db.manualMarks?.[g]);
      return title('<span class="wrap">'+esc(p.bank)+'</span>','<span class="num wrap">'+money(p.value,p.ccy)+'</span>')+
@@ -151,21 +151,28 @@ const Dashboard=(()=>{
    }).join(''):empty('还没有持仓'))+btn('local-holding',ic('plus')+'登记持仓','soft full mt');
  }
  function line(x){
+   if(x.dividend)return '<div class="changeLine"><div class="posTop"><strong>'+esc(x.dividend)+' 股息</strong>'+delta(x.cny)+'</div><small>'+esc(x.at)+' · 到账 '+signed(x.change,x.ccy)+'</small></div>';
+   if(x.statement)return '<div class="changeLine"><div class="posTop"><strong class="wrap">'+esc(PerformanceUI.itemName(x))+'</strong>'+delta(x.cny)+'</div>'+
+     '<small>'+esc(x.at)+' · 银行最新收益 '+signed(x.change,x.ccy)+'</small><div class="changePrice">'+esc(x.navDate)+' 净值 '+x.now.toFixed(6)+'</div></div>';
+   if(x.income)return '<div class="changeLine"><div class="posTop"><strong class="wrap">'+esc(x.income)+'</strong>'+delta(x.cny)+'</div><small>'+esc(x.at)+' · '+(x.wallet?'按记账日列示':'证券账户结息')+' · 已含在余额</small></div>';
+   if(x.range)return '<div class="changeLine"><div class="posTop"><strong class="wrap">'+esc(PerformanceUI.itemName(x))+'</strong>'+delta(x.cny)+'</div><small>'+x.count+' 日有记录'+(x.annual!=null?' · 年化 '+PerformanceUI.pct(x.annual):'')+'</small></div>';
    if(x.term)return WealthUI.termLine(x,delta(x.cny));
    const [prefix,g,mode]=x.id.split(':'),fx=prefix==='f',t=m.securities?.find(t=>I.assetId(t)===x.id);
    const p=m.positions?.[+g],type=fx?'汇率':t?I.kind(t):'市值';
    const name=fx?x.ccy+(mode==='cash'?' 现钞':' 现汇'):t?Market.name(t,p):p?.product||'持仓';
-   const quantity=fx?'折算本金 '+money(x.q,x.ccy):t?localUnits(x.q)+' '+I.unit(t):'手动核对';
+   const quantity=fx?(x.basis?'前日外币净额 ':'折算本金 ')+money(x.q,x.ccy):t?localUnits(x.q)+' '+I.unit(t):'手动核对';
    const amounts=fx?'每 100 '+esc(x.ccy)+' 折人民币':(t&&I.unit(t)==='股'?'昨收 → 现价':t?'单位净值':'总额')+' · '+esc(x.ccy);
    const factor=fx?100:1,quote=v=>Market.unitPrice(t||{},v*factor);
    const diff=(x.now-x.old)*factor;
    const perUnit=(diff>0?'+':'')+localUnits(diff);
    const period=x.from?esc(x.from)+' 至 ':'';
    return '<div class="changeLine"><div class="posTop"><strong class="flex wrap">'+esc(name)+'</strong>'+delta(x.cny)+'</div>'+
-    '<div class="posTop"><small class="wrap">'+(t?.wm?esc(t.c):type)+' · '+esc(quantity)+'</small>'+
+    '<div class="posTop"><small class="wrap">'+(t?esc(t.c):type)+' · '+esc(quantity)+'</small>'+
     (!fx&&x.ccy!=='CNY'?'<span class="num wrap">'+signed(x.change,x.ccy)+'</span>':'')+'</div>'+
     '<div class="changePrice wrap">'+amounts+'　'+quote(x.old)+' → '+quote(x.now)+' ('+perUnit+')</div>'+
+    (x.annual!=null?'<small>当日折算年化 '+PerformanceUI.pct(x.annual)+'</small><br>':'')+
     (x.traded?'<small>期初 '+localUnits(x.opening)+' 股 · 已计 '+x.traded+' 笔成交</small><br>':'')+
+    (x.paid?'<small>扣除另列的银行收益 '+signed(x.paid,x.ccy)+'</small><br>':'')+
     (x.parts>1?'<small>按 '+x.parts+' 天均摊 · 每日估算</small><br>':'')+
     '<small>'+period+esc(x.at)+(type==='美股'&&x.at.length>10?' 美东':'')+(p?' · '+esc(p.bank):'')+'</small></div>';
  }
@@ -180,47 +187,22 @@ const Dashboard=(()=>{
    const {key,label,rows,missing,pending}=g,waiting=missing.length+pending.length;
    const days=rows.filter(x=>x.term).length;
    const basis={cn:'较昨收',fund:'单位净值',us:'美东交易日 · 较昨收',wealth:days?'含 '+days+' 笔定存日息':'理财净值和定存日息',fx:'外币净额折算'}[key];
-   const status=waiting&&rows.length?basis+' · '+waiting+' 项待更新':basis;
-   const breakdown=rows.length?delta(g.total):'<small>'+(waiting?'待更新':'—')+'</small>';
+   const reason=PerformanceUI.reason(g,current);
+   const status=rows.length?(g.range?'已记录 '+g.count+' 天':key==='fx'?rows.some(x=>x.basis)?'按前日留存牌价估算':'按本机留存牌价累计':basis)+
+     (g.annual!=null?' · 年化 '+PerformanceUI.pct(g.annual):'')+(waiting?' · 部分':''):basis;
+   const breakdown=rows.length?delta(g.total):'<small>'+esc(reason)+'</small>';
    const detail=rows.map(line).join('')+pending.map(pendingLine).join('');
    const equity=['cn','us'].includes(key);
    const count=rows.filter(x=>x.id.startsWith('p:')).length;
-   return '<details class="valGroup" data-kind="'+key+'"><summary><span class="flex"><strong>'+label+'</strong><small>'+status+'</small></span>'+
+   return '<details class="valGroup" '+(g.focus?'open ':'')+'data-kind="'+key+'"><summary><span class="flex"><strong>'+label+'</strong><small>'+status+'</small></span>'+
       breakdown+'</summary><div class="valBody">'+
-      (equity&&count?'<div class="cnValue">市值 '+money(g.value,key==='us'?'USD':'CNY')+' · '+count+' 只</div>':'')+
-      (key==='wealth'&&current?WealthUI.tools():'')+
+      (equity&&!g.range&&count?'<div class="cnValue">市值 '+money(g.value,key==='us'?'USD':'CNY')+' · '+count+' 只</div>':'')+
+      (key==='wealth'&&current?WealthUI.tools()+PerformanceUI.wallet():'')+
       (detail||waiting?'':'<p class="hint">当天没有可计入的变动</p>')+detail+
-      (missing.length?'<p class="hint wrap">'+(equity?'缺当日行情或昨收，未计入':'未计入')+'　'+missing.map(esc).join('、')+'</p>':'')+
+      (missing.length?'<p class="hint wrap">'+(equity?esc(reason)+'，未计入':'未计入')+'　'+missing.map(esc).join('、')+'</p>':'')+
       '</div></details>';
  }
- function valuation(){
-   const day=L.day(),date=selectedDay||day,current=date===day,s=I.snapshot(db,date,m);
-   const dates=new Set([day,...(db.valuationDays||[]).map(b=>b.day)]);
-   for(const b of db.valuationDays||[])for(const x of b.rows){
-     const at=x.at.slice(0,10);
-     if(Market.validDate(at)&&at<=day)dates.add(at);
-   }
-   for(let i=1;i<30;i++){
-     const d=L.day(-i);
-     if(db.termDeposits?.some(t=>t.start<=d&&d<t.end)||db.valuationDays?.some(b=>b.rows.some(x=>x.from<d&&d<=x.at)))dates.add(d);
-   }
-   const select=dates.size>1?'<select aria-label="估值日期" id="changeDay">'+[...dates].sort().reverse().slice(0,30).map(d=>option(d,d===day?'今天':d,date)).join('')+'</select>':'';
-   const partial=s.groups.some(g=>g.pending.length||g.missing.length);
-   const estimate=s.rows.some(x=>x.term||x.parts>1);
-   return head('估值变动',btn('quotes','估值与汇率'))+
-     '<div class="card folioTotal" data-ledger-day="'+day+'"><div class="spread"><small>全账本估值变动</small>'+select+'</div>'+
-     '<div class="total">'+(s.rows.length?delta(s.total):'待更新')+'</div>'+
-     '<small>'+esc(date)+' · '+(partial?'已更新部分':'人民币合计')+(estimate?' · 含估算':'')+'</small></div>'+
-     (current?'<div class="spread">'+btn('quotes',Pricing.summary()+ic('next'),'quoteStatus wrap')+btn('portfolio','持仓明细 '+ic('next'))+'</div>':'')+
-     '<div class="list valGroups">'+s.groups.map(g=>section(g,current)).join('')+'</div>'+
-     '<details class="how"><summary>如何计算</summary>'+
-     '<p>按五项人民币小计相加。待更新的项目暂不计入。A 股按北京时间、美股按美东交易日，期初股数乘现价与昨收之差，另计当日买卖的价差。未计税费、分红和未登记的交易。</p>'+
-     '<p>基金按相邻交易日的单位净值差计算。银行理财按两次披露之间的天数平摊，归入前次净值日之后至本次净值日。未披露的日期不外推。定存按预计总利息分摊，起息日算一天，到期日不计。不增加现金或收入。</p>'+
-     '<p>汇率按日内每次更新时的外币净额和买入价变化累计，首次对比上次可用牌价。历史日息优先按当时留存的汇率折算，缺失时采用最近可用汇率。仅有市值的手动持仓按核价差额计入对应分组。可查看最近 30 个日期。</p></details>';
- }
- document.addEventListener('change',e=>{
-   if(e.target.id==='changeDay'){selectedDay=e.target.value===L.day()?'':e.target.value;goto('valuation',false)}
- });
+ function valuation(){return PerformanceUI.render(section,delta)}
  function refreshHome(){
    const t=L.totals(m);
    const n=$('#homeNet');if(n)n.textContent=money(t.net);
@@ -260,7 +242,7 @@ const Dashboard=(()=>{
     case 'openPeers':mode='friends';goto('friends',true,false,true);break;
     case 'portfolio':group=d===''?-1:+d;goto('portfolio');break;
     case 'allHoldings':group=-1;goto('portfolio');break;
-    case 'valuation':selectedDay='';goto('valuation');break;
+    case 'valuation':PerformanceUI.reset();goto('valuation');break;
     case 'dueList':goto('repay');break;
     case 'repayDetail':repayIndex=+d;goto('repayDetail');break;
     case 'saveRepay':saveRule();break;

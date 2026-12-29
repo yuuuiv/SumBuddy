@@ -16,6 +16,12 @@ const Market=(()=>{
    const p=d.positions?.[t.g],id=key(t);
    if(t.wm&&!/^[A-Z0-9]{6,20}$/.test(t.c))throw Error('理财代码无效');
    if(t.icbc!=null&&(!t.wm||t.icbc!==true))throw Error('理财机构无效');
+   if(t.purchase){
+     const b=t.purchase;
+     if(!t.wm||!validAt(b.order)||!validAt(b.start)||b.order>b.start||b.start>t.d||b.q!==t.q||
+       !validPrice(b.price)||!Number.isFinite(b.principal)||b.principal<=0||Math.abs(t.q*b.price-b.principal)>.02)
+       throw Error('理财确认份额或成本不符');
+   }
    if(t.disclosure&&(!t.wm||typeof t.disclosure!=='string'||!/^\d{22}$/.test(t.disclosure)||!/^Z\d{13}$/.test(t.registration)))throw Error('产品披露编号无效');
    if(t.last&&(!validPrice(t.last.p)||!validAt(t.last.at)||t.last.at<t.d))throw Error('保存的估值无效');
    if(seen.has(t.g+':'+id))throw Error('持仓代码重复');
@@ -196,7 +202,7 @@ const Market=(()=>{
    const [,spot,cash,at,sell]=lines[0];
    return asSell({p:+spot,second:+cash,at,sell:+sell},now);
  }
- return {selling,quote,inspect,request,provider,name,unitPrice,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
+ return {marketNow,selling,quote,inspect,request,provider,name,unitPrice,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
 })();
 if(typeof module!=='undefined')module.exports=Market;
 

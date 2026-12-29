@@ -65,9 +65,10 @@ final class Quotes {
         }catch(JSONException ignored){}
         return "";
     }
-    private static String get(String url,String charset)throws IOException {
+    static String get(String url,String charset)throws IOException {
         HttpsURLConnection conn=(HttpsURLConnection)new URL(url).openConnection();
         conn.setConnectTimeout(5000);conn.setReadTimeout(6000);
+        if(url.startsWith("https://api.fund.eastmoney.com/"))conn.setRequestProperty("Referer","https://fundf10.eastmoney.com/");
         conn.setUseCaches(false);conn.setInstanceFollowRedirects(false);
         conn.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/133.0 Mobile Safari/537.36");
         try{

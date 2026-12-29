@@ -83,6 +83,37 @@ def run(b,assets,width,tone):
     tap('tab','home')
     tap('valuation')
     snap('valuation')
+    assert p.locator('.pgrid.seven .pcell').count()>=28
+    tap('perfScope','1')
+    assert p.locator('.pgrid.five small').count()==5
+    tap('perfMode','1')
+    tap('perfTab','1')
+    assert p.locator('.pgrid button').count()==12
+    tap('perfTab','2')
+    assert p.locator('.pgrid button').count()>=1
+    tap('perfTab','3')
+    tap('perfPreset','5')
+    p.fill('#perfFrom',js('L.day(-3)'))
+    tap('perfApply')
+    tap('perfPreset','0')
+    tap('perfScope','0')
+    tap('perfTab','0')
+    tap('moveMonth','-1')
+    tap('moveMonth','1')
+    tap('allocation')
+    expect('allocation')
+    assert p.locator('.assetRing circle').count()==p.locator('.assetKey').count()
+    assert p.locator('.assetKey').count()>=4
+    ring=p.locator('.assetRing svg').bounding_box()
+    p.mouse.click(ring['x']+ring['width']*.6,ring['y']+ring['height']*.11)
+    assert p.locator('.assetKey').first.get_attribute('aria-pressed')=='true'
+    p.locator('.assetKey').nth(1).click()
+    assert p.locator('.assetKey[aria-pressed=true]').count()==1
+    tap('cashScope','1')
+    assert '现金及活期' in p.inner_text('#view')
+    snap('allocation')
+    js('backAction()')
+    expect('valuation')
     tap('portfolio')
     snap('portfolio')
     assert '100 股' in p.inner_text('body') and '1.5 股' in p.inner_text('body') and '125 份' in p.inner_text('body')
@@ -248,7 +279,9 @@ def run(b,assets,width,tone):
     tap('saveTerm')
     js('backAction()')
     assert '+¥1.50' in p.inner_text('.total')
-    p.select_option('#changeDay',js('L.day(-1)'))
+    if js("L.day(-1).slice(0,7)!==L.day().slice(0,7)"):
+        tap('moveMonth','-1')
+    tap('pickPeriod',js("L.day(-1)+'|'+L.day(-1)"))
     assert '从表格补齐理财' not in p.inner_text('#view')
     js('backAction()')
     expect('home')

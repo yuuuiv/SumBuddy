@@ -56,6 +56,9 @@ const Wealth=(()=>{
      if(Math.abs(x.p/M.latest(old).p-1)>.08)return null;
      t.last={at,p:x.p};
    }
+   const b=x.purchase;
+   if(b&&b.q===t.q&&M.validDate(b.order)&&M.validDate(b.start)&&b.order<=b.start&&b.start<=t.d&&
+      valid(b.principal)&&valid(b.price)&&Math.abs(t.q*b.price-b.principal)<=.02)t.purchase=b;
    return {t,old,g};
  }
  function fromSheet(db,raw,today=ledger().day()){
@@ -77,9 +80,21 @@ const Wealth=(()=>{
      const match=product(data,x,today);
      if(!match||products.filter(y=>y.n===x.n||y.c===x.c).length!==1){skips.push(x.n+' · 产品、份额或净值待核对');continue}
      const {old,t,g}=match;
-     if(old&&old.n===t.n&&old.last===t.last&&old.disclosure===t.disclosure){kept.push(t.n+' · 已有相同或更新记录');continue}
+     if(old&&old.n===t.n&&old.last===t.last&&old.disclosure===t.disclosure&&JSON.stringify(t.purchase)===JSON.stringify(old.purchase)){kept.push(t.n+' · 已有相同或更新记录');continue}
      added.push({t,before:m.positions[g].value});
      data={...data,securities:old?data.securities.map(y=>y===old?t:y):[...data.securities||[],t]};
+   }
+   if(raw.basis){
+     const R=typeof module==='undefined'?Returns:require('./returns.js');
+     const basis=R.readBasis(data,raw.basis,today);
+     if(basis){
+       added.push({basis});data={...data,returnBasis:basis};
+       if(data.securities)data.securities=data.securities.map(t=>{
+         const v=R.origin(data,t);
+         if(!v?.at||!t.wm||data.manualMarks?.[t.g]||v.at<=M.latest(t).at||Math.abs(v.nav/M.latest(t).p-1)>.08)return t;
+         return {...t,last:{at:v.at,p:v.nav}};
+       });
+     }
    }
    if(added.length)ledger().validate(data);
    return {snapshot:db,data,added,skips,kept};

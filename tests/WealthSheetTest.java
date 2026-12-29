@@ -1,0 +1,45 @@
+package app.zhangye.local;
+import org.json.*;
+import java.net.URLDecoder;
+
+final class WealthSheetTest {
+    static void ok(boolean x){if(!x)throw new AssertionError();}
+    static JSONObject row(Object... items)throws Exception{
+        JSONArray cells=new JSONArray();
+        for(Object item:items)cells.put(new JSONObject().put("effectiveValue",new JSONObject()
+            .put(item instanceof String?"stringValue":"numberValue",item)));
+        return new JSONObject().put("values",cells);
+    }
+    static JSONObject block(int index,JSONObject... rows)throws Exception{
+        JSONArray data=new JSONArray();
+        for(JSONObject row:rows)data.put(row);
+        return new JSONObject().put("startColumn",index).put("rowData",data);
+    }
+    static JSONObject tab(String title,JSONObject... blocks)throws Exception{
+        JSONArray data=new JSONArray();
+        for(JSONObject block:blocks)data.put(block);
+        return new JSONObject().put("properties",new JSONObject().put("title",title)).put("data",data);
+    }
+    public static void main(String[] args)throws Exception{
+        JSONObject names=block(0,row("记账账户"),row("不应返回","","活期及余额","","USD",500),
+            row("定存","","定期存款","","USD",100),row("无余额","","定期存款","","CNY",0));
+        JSONObject dates=block(11,row("到期日","来源及备注"),row(43560,"不应返回"),
+            row(46388,"1/1 开立，12 个月，年利率 2%。预计利息 2.00 美元。其他备注不应返回"));
+        JSONObject item=row("00ZZ0000","工银理财·样本",100,"USD",1.01,101,0,0,0,0,46111,"不应返回","中国工商银行");
+        item.getJSONArray("values").getJSONObject(0).put("note","不应返回。工银披露页 ID "+"1".repeat(22)+"，登记编码 Z"+"2".repeat(13)+"。");
+        JSONObject raw=new JSONObject().put("sheets",new JSONArray()
+            .put(tab("持仓明细",block(1,row("不应返回"),item))).put(tab("账户余额",dates,names)));
+        JSONObject parsed=WealthSheet.read((path,body)->{
+            String q=URLDecoder.decode(path,"UTF-8");
+            ok(body==null&&q.startsWith("?ranges=")&&!path.contains("batchUpdate")&&q.contains("'持仓明细'!B5:N100")
+                &&q.contains("'账户余额'!A7:F100")&&q.contains("'账户余额'!L7:M100"));
+            return raw;
+        });
+        ok(!parsed.toString().contains("不应返回"));
+        JSONArray dep=parsed.getJSONArray("deposits"),funds=parsed.getJSONArray("products");
+        ok(dep.length()==1&&dep.getJSONObject(0).getString("terms").contains("2.00 美元"));
+        ok(funds.length()==1&&funds.getJSONObject(0).getString("disclosure").length()==22);
+        ok(funds.getJSONObject(0).getDouble("p")==1.01);
+        System.out.println("PASS: optional read-only wealth preview, deposit filter and disclosure reference");
+    }
+}

@@ -1,0 +1,99 @@
+'use strict';
+const WealthUI=(()=>{
+ let reading=false,preview=null,index=-1;
+ const canRead=()=>!db.demo&&SheetUI.enabled()&&typeof SheetPort.readWealth==='function'&&SheetPort.linked();
+ const amount=t=>Wealth.daily(t).change.toFixed(4)+' '+esc(t.ccy)+'/天';
+ const summary=t=>esc(t.start)+' 至 '+esc(t.end)+' · '+amount(t);
+ function termLine(x,delta){
+   const t=x.term;
+   return '<div class="changeLine"><div class="posTop"><strong class="flex wrap">'+esc(t.name)+'</strong>'+delta+'</div>'+
+     '<small>定存日息估算 · 本金 '+money(t.principal,t.ccy)+'</small>'+
+     '<div class="changePrice">预计利息 '+money(t.interest,t.ccy)+' ÷ '+x.days+' 天</div>'+
+     '<small>'+summary(t)+'</small></div>';
+ }
+ function tools(){
+   return '<div class="fillTools">'+(canRead()?btn('wealthRead','从表格补齐理财','soft'):'')+
+     btn('termList','设置定存日息 '+ic('next'))+'</div>';
+ }
+ function listPage(){
+   const saved=db.termDeposits||[];
+   const options=m.accounts.map((a,i)=>({a,i,t:saved.find(x=>x.name===a.n)})).filter(x=>!x.a.debt&&(x.t||x.a.b>0));
+   const known=x=>x.t||/定存|定期存款/.test(x.a.n);
+   const items=rows=>list(rows.map(({a,i,t})=>action('termEdit',esc(a.n),t?summary(t):money(a.b,a.ccy)+' · 设置存期和预计利息',i)).join(''));
+   const matched=options.filter(known);
+   return head('定存日息')+note('每个存款账户设置一笔，按实际存期均摊预计总利息。只用于估值变动，不增加本金或收入。')+
+     title('定存账户')+(matched.length?items(matched):empty('请从下方选择已有的存款账户'))+
+     (options.length>matched.length?'<details class="how"><summary>选择其他账户</summary>'+items(options.filter(x=>!known(x)))+'</details>':'')+
+     (canRead()?btn('wealthRead','从表格补齐理财','soft full mt'):'');
+ }
+ function editor(){
+   const a=m.accounts[index],t=db.termDeposits?.find(x=>x.name===a.n);
+   return head('设置定存日息')+'<div class="card"><h2>'+esc(a.n)+'</h2>'+slot('账户本金',money(a.b,a.ccy))+
+    '<div class="two"><label>起息日<input type="date" id="termStart" value="'+esc(t?.start||L.day())+'"></label>'+
+    '<label>到期日<input type="date" id="termEnd" value="'+esc(t?.end||'')+'"></label></div>'+
+    '<label>预计总利息 · '+esc(a.ccy)+'<input inputmode="decimal" id="termInterest" value="'+esc(t?.interest||'')+'" placeholder="填写到期利息，不含本金"></label>'+
+    '<p class="hint" id="termHint"></p></div>'+note('从起息日算到到期前一天。提前支取可修改存期和实际利息。')+
+    rowActions('back','saveTerm','保存日息设置')+
+    (t?btn('clearTerm','移除日息设置','link full mt'):'');
+ }
+ function values(){
+   const {n:name,b:principal,ccy}=m.accounts[index],start=$('#termStart').value,end=$('#termEnd').value;
+   if(!start||!end||end<=start)throw Error('到期日须晚于起息日');
+   if(principal<=0)throw Error('请核对存款账户本金');
+   return {name,start,end,principal,ccy,interest:L.amount($('#termInterest').value,ccy)};
+ }
+ function paint(){
+   try{$('#termHint').textContent=amount(values())}
+   catch{$('#termHint').textContent='填好存期和预计利息后显示每日估算'}
+ }
+ document.addEventListener('input',e=>{if(page==='termEdit'&&/^term/.test(e.target.id))paint()});
+ function review(){
+   const {added,skips,kept}=preview;
+   const rows=added.map(({term,t,before})=>{
+     if(term)return '<div class="changeLine"><strong>'+esc(term.name)+'</strong><div>预计利息 '+money(term.interest,term.ccy)+'</div><small>'+summary(term)+'</small></div>';
+     const v=Market.latest(t);
+     return '<div class="changeLine"><strong class="wrap">'+esc(t.n)+'</strong><div class="posUnits">'+Dashboard.units(t,'USD')+'</div>'+
+       '<small>'+esc(t.c)+' · '+esc(v.at)+'</small><div>'+money(before,'USD')+' → '+money(Market.aum(t),'USD')+'</div></div>';
+   }).join('');
+   return head('核对理财资料')+(rows?list(rows):empty('暂无可补齐的理财资料'))+
+     (kept.length?note(kept.map(esc).join('<br>')):'')+(skips.length?note(skips.map(esc).join('<br>'),true):'')+
+     note(preview.photo?'将份额和净值补入原持仓，不重复增加本金。截图不含披露编号，可从表格补齐后自动查询。':
+       '仅补充本机同名账户的定存日息和匹配的工银理财资料。保留较新的净值，不增加现金或收入，不回写表格。')+
+     (rows?rowActions('back','wealthSave','确认补齐 '+added.length+' 项'):'');
+ }
+ function act(k,id){
+   switch(k){
+    case 'termList':goto('termList');break;
+    case 'termEdit':index=+id;goto('termEdit');paint();break;
+    case 'saveTerm':
+    case 'clearTerm':
+      if(page!=='termEdit')return true;
+      persist(Wealth.setTerm(db,m.accounts[index].n,k==='saveTerm'?values():null));
+      goto(Navigation.previous('termList'));toast(k==='saveTerm'?'日息设置已保存':'日息设置已移除');break;
+    case 'wealthRead':
+      if(!canRead())throw Error('请先绑定自己的表格');
+      reading=working=true;toast('正在读取理财资料，尚未写入');
+      try{SheetPort.readWealth()}catch(e){reading=working=false;throw e}
+      break;
+    case 'wealthSave':
+      if(page!=='wealthReview'||!preview?.added.length||db!==preview.snapshot)throw Error('请重新读取理财资料');
+      persist(preview.data);preview=null;Pricing.reset();
+      goto(Navigation.previous('valuation'));toast('已补齐本机理财资料');break;
+    default:return false;
+   }
+   return true;
+ }
+ function receive(k,s){
+   if(!reading||!['sheetError','wealthRows'].includes(k))return false;
+   reading=working=false;toast('');
+   if(k==='sheetError')toast(s);
+   else{preview=Wealth.fromSheet(db,JSON.parse(s));goto('wealthReview')}
+   return true;
+ }
+ function photo(t){
+   const data=L.validate({...db,securities:[...db.securities||[],t]});
+   preview={snapshot:db,data,added:[{t,before:m.positions[t.g].value}],skips:[],kept:[],photo:true};
+   goto('wealthReview');
+ }
+ return {termLine,tools,listPage,editor,review,act,receive,photo,back:()=>{if(page==='wealthReview')preview=null}};
+})();

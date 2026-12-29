@@ -3,7 +3,7 @@ const Market=(()=>{
  const fx=['USD','HKD','JPY','KRW'];
  const rnd=(x,k=100)=>Math.round((x+1e-10)*k)/k;
  const fmt=ms=>new Date(ms+8*3600000).toISOString().replace('T',' ').slice(0,19);
- const key=t=>t.wm&&/^[A-Z0-9]{6,20}$/.test(t.c)?(t.disclosure?'ic':'wm')+t.c:/^\d{6}\.(SH|SZ)$/.test(t.c)?t.c.slice(-2).toLowerCase()+t.c.slice(0,6):/^\d{6}$/.test(t.c)?'jj'+t.c:/^[A-Z]{1,6}$/.test(t.c)?'us'+t.c:'';
+ const key=t=>t.wm&&/^[A-Z0-9]{6,20}$/.test(t.c)?(t.disclosure||t.icbc?'ic':'wm')+t.c:/^\d{6}\.(SH|SZ)$/.test(t.c)?t.c.slice(-2).toLowerCase()+t.c.slice(0,6):/^\d{6}$/.test(t.c)?'jj'+t.c:/^[A-Z]{1,6}$/.test(t.c)?'us'+t.c:'';
  const latest=t=>t.last||{p:t.p,at:t.d};
  // v and positions.value remain the original snapshot, including after a full sale.
  const aum=t=>t.fills||t.wm||t.last?.p&&t.last.p!==t.p?rnd(latest(t).p*t.q):t.v;
@@ -15,6 +15,7 @@ const Market=(()=>{
   for(const t of d.securities||[]){
    const p=d.positions?.[t.g],id=key(t);
    if(t.wm&&!/^[A-Z0-9]{6,20}$/.test(t.c))throw Error('理财代码无效');
+   if(t.icbc!=null&&(!t.wm||t.icbc!==true))throw Error('理财机构无效');
    if(t.disclosure&&(!t.wm||typeof t.disclosure!=='string'||!/^\d{22}$/.test(t.disclosure)||!/^Z\d{13}$/.test(t.registration)))throw Error('产品披露编号无效');
    if(t.last&&(!validPrice(t.last.p)||!validAt(t.last.at)||t.last.at<t.d))throw Error('保存的估值无效');
    if(seen.has(t.g+':'+id))throw Error('持仓代码重复');
@@ -62,12 +63,20 @@ const Market=(()=>{
  // Only public symbols and disclosure references cross the price bridge.
  function request(d){
   const v=(d.securities||[]).filter(t=>!d.manualMarks?.[t.g]&&(t.q||t.fills?.at(-1)?.date===fmt(Date.now()).slice(0,10)));
-  const symbols=[...new Set(v.filter(t=>!t.disclosure).map(key))].join(',');
+  const symbols=[...new Set(v.filter(t=>!t.disclosure&&!t.icbc).map(key))].join(',');
   const disclosures=[...new Set(v.filter(t=>t.disclosure).map(t=>key(t)+'_'+t.disclosure+'_'+t.registration))].join(',');
   const currencies=fx.filter(c=>d.accounts.some(x=>x.ccy===c)||d.positions?.some(x=>x.ccy===c));
   return {symbols,disclosures,currencies};
  }
- const provider=t=>t.disclosure?'工银理财':t.wm?'中银理财':key(t).startsWith('jj')?'腾讯基金净值':key(t).startsWith('us')?'腾讯行情 · 美东':'腾讯行情 · 北京';
+ const provider=t=>t.disclosure||t.icbc?'工银理财':t.wm?'中银理财':key(t).startsWith('jj')?'腾讯基金净值':key(t).startsWith('us')?'腾讯行情 · 美东':'腾讯行情 · 北京';
+ // Older imports stored a short security label alongside the full bank product.
+ function name(t,p){
+  if(!t.wm)return t.n;
+  const brand=provider(t),full=String(p?.product||'');
+  if(full.startsWith(brand)&&full.includes(t.n))return full;
+  return t.n.startsWith(brand)?t.n:brand+'·'+t.n;
+ }
+ const unitPrice=(t,p)=>t.wm?p.toFixed(6):Number(p).toLocaleString('en-US',{maximumFractionDigits:9});
  function inspect(d,raw,now=Date.now()){
   const data=new Map(),states={},patch={};let num=0,failed=0;
   const status=(k,msg)=>{states[k]=msg;if(!msg)num++;else if(msg!=='暂无更新')failed++};
@@ -102,7 +111,7 @@ const Market=(()=>{
    status(c,state);
   }
   if(d.securities?.length)patch.securities=d.securities.map(t=>{
-   if(d.manualMarks?.[t.g])return t;
+   if(d.manualMarks?.[t.g]||t.icbc&&!t.disclosure)return t;
    const id=key(t),q=data.get(id),us=id.startsWith('us'),fund=id.startsWith('jj')||!!t.wm;
    const prev=latest(t),k=t.g+':'+id;
    // Upgrade a cached tick in place after the market closes, without repricing it.
@@ -140,19 +149,33 @@ const Market=(()=>{
   return {date,p:+v,value:aum(next),updated:d.securities.map(x=>x===t?next:x)};
  }
  function photo(d,input,today){
-  const s=String(input).normalize('NFKC').replace(/[\s,，]/g,'').replace(/[。．]/g,'.');
+  const s=String(input).normalize('NFKC').replace(/[\s,，]/g,'').replace(/[。．]/g,'.').toUpperCase();
   if(!/持有份额|持仓详情|工银理财/.test(s))return null;
   const found=(d.securities||[]).filter(t=>t.wm&&s.includes(t.c));
-  if(found.length!==1)throw Error('无法确认理财份额代码，请到估值与汇率页核对');
-  const t=found[0],g=t.g;
+  const units=s.match(/持有份额(?:\(份\))?(\d{1,8}\.\d{2})(?!\d)/);
   const match=s.match(/最新净值\((\d{1,2})[.-](\d{1,2})\)(\d{1,3}\.\d{6})(?!\d)/);
-  if(!match||!s.includes(t.q.toFixed(2)))throw Error('净值或持有份额与记录不符，请核对银行持仓');
+  if(!match||!units||+units[1]<=0||+match[3]<=0||found.length>1)throw Error('请提供单只产品的完整持仓详情，含持有份额和净值');
   const md=match[1].padStart(2,'0')+'-'+match[2].padStart(2,'0');
   const stamp=s.match(/业绩周期.{8,16}[-–—](20\d\d)[.-](\d\d)[.-](\d\d)/);
   if(!stamp||stamp[2]+'-'+stamp[3]!==md)throw Error('未识别出完整净值日期，请手动核对');
   const date=stamp[1]+'-'+md;
+  if(!validAt(date)||date>today)throw Error('请核对净值日期');
   const total=s.match(/总金额\(美元\)(\d{1,10}\.\d\d)(?!\d)/);
-  if(!total||+total[1]!==rnd(t.q*+match[3]))throw Error('份额乘净值与截图总额不符，请手动核对');
+  if(!total||+total[1]!==rnd(+units[1]*+match[3]))throw Error('份额乘净值与截图总额不符，请手动核对');
+  if(!found.length){
+    // A balance-only legacy position can gain a breakdown, never a second balance.
+    const codes=s.match(/\d{2}[A-Z]{2}\d{4}(?!\d)/g)||[],c=codes[0];
+    const clean=v=>v.toUpperCase().replace(/[\s·•.]/g,'');
+    const title=clean(s.split('总金额')[0].replace(c,''));
+    const matches=(d.positions||[]).flatMap((p,g)=>p.ccy==='USD'&&p.bank==='中国工商银行'&&/^工银理财.+/.test(p.product)&&
+       title.includes(clean(p.product))&&!d.manualMarks?.[g]&&!d.securities?.some(t=>t.g===g)?[g]:[]);
+    if(matches.length!==1||codes.length!==1)throw Error('无法唯一匹配已有工银理财，请核对产品名和代码');
+    const g=matches[0],p=d.positions[g];
+    return {g,initial:{g,c,n:p.product,q:+units[1],p:+match[3],d:date,v:p.value,wm:true,icbc:true}};
+  }
+  const t=found[0],g=t.g;
+  if(t.q!==+units[1])throw Error('持有份额与记录不符，请核对银行持仓');
+  if(latest(t).p===+match[3]&&latest(t).at===date)throw Error('已记录 '+date+' 的净值 '+match[3]+'，无需重复导入');
   return {g,preview:mark(d,t,match[3],date,today)};
  }
  function fresh(at,now){
@@ -173,7 +196,7 @@ const Market=(()=>{
    const [,spot,cash,at,sell]=lines[0];
    return asSell({p:+spot,second:+cash,at,sell:+sell},now);
  }
- return {selling,quote,inspect,request,provider,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
+ return {selling,quote,inspect,request,provider,name,unitPrice,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
 })();
 if(typeof module!=='undefined')module.exports=Market;
 

@@ -85,7 +85,7 @@ function goto(p,top=true,tabClick=false,forward=false){
  const tab=pages.find(a=>a[0]===p);
  nav.innerHTML=tab?`<i class="navCursor" data-at="${pages.indexOf(tab)}" aria-hidden="true"></i>`+pages.map(([k,i,t])=>btn('tab',`<b>${ic(i)}</b>${t}`,k===p?'selected':'',k)).join(''):'';
  view.className=tab?'':'solo';
- let html=({tradeLog:TradeUI.log,tradeEdit:TradeUI.editor,tradeReview:TradeUI.review,tradeSheet:TradeUI.sheet,undoTrade:TradeUI.undoPage,
+ let html=({termList:WealthUI.listPage,termEdit:WealthUI.editor,wealthReview:WealthUI.review,tradeLog:TradeUI.log,tradeEdit:TradeUI.editor,tradeReview:TradeUI.review,tradeSheet:TradeUI.sheet,undoTrade:TradeUI.undoPage,
  home,bankCard,worth:Dashboard.worth,portfolio:Dashboard.portfolio,valuation:Dashboard.valuation,repay:Dashboard.repay,repayDetail:Dashboard.repayDetail,sheet:SheetUI.panel,sheetLink:SheetUI.panel,xyShip:Sales.shipment,xyChoose:Sales.choose,subs:SubUI.overview,subEditor:SubUI.editor,subPlan:SubUI.planReview,subPayment:SubUI.payment,subReceipt:SubUI.payReview,history:historyPage,friends,assets,settings,edit,review:preview,detail:RecordUI.detail,unlock,restore,historyCode:Restore.entry,import:unlock,backup,export:outbox,undo,ai:inbox,quotes:LocalUI.pricePage,localForm:LocalUI.render,localReview:LocalUI.reviewLocal,mark:markPage,markPreview:markPage,categories:categorySettings,catEditor:editCategory,oneCat:singleCategory,oldCats:recommendPage,leave})[p]();
  if(tab){
    const count=pending.length;
@@ -118,7 +118,7 @@ function restore(){
  const d=keyImport,t=L.totals(L.replay(d));
  const wm=(d.securities||[]).filter(x=>x.wm);
  const valuations=wm.length?title('理财净值 · 按份额核对')+list(wm.map(x=>{const v=d.positions[x.g],n=Market.aum(x),delta=L.round(n-v.value);
-   return slot(esc(x.n)+'<small class="fund">'+esc(x.c)+' · '+esc(Market.latest(x).at)+'</small>',money(n,v.ccy)+(delta?'<small class="fund">较快照 '+signed(delta,v.ccy)+'</small>':''));}).join('')):'';
+   return slot(esc(Market.name(x,v))+'<small class="fund">'+esc(x.c)+' · '+esc(Market.latest(x).at)+'<br>'+Dashboard.units(x,v.ccy)+'</small>',money(n,v.ccy)+(delta?'<small class="fund">较快照 '+signed(delta,v.ccy)+'</small>':''));}).join('')):'';
  if(patchOnly?.file)return SubUI.mergePreview();
  if(patchOnly)return head('补充持仓明细')+list(slot('证券及理财',d.securities.length+' 项')+slot('保留已有流水',L.replay(d).history.length+' 条')+slot('净资产',num(t.net)))+valuations+note('按份额和净值更新估值，不计收支。只补入与原账本匹配的持仓资料，保留本机流水。')+rowActions('cancelImport','restore','确认补充');
  return head('导入预览')+`<div class="card"><h2>${d.demo?'演示数据':'账本快照'} · ${esc(d.asof)}</h2>
@@ -375,8 +375,8 @@ function markPage(){
  const p=m.positions[markIndex],t=markedSecurity();
  if(t){
   const current=Market.latest(t);
-  return head(t.wm?'核对份额净值':'核对持仓单价')+`<div class="card"><h2>${esc(t.n)}</h2>${slot(esc(t.c),localUnits(t.q)+' '+Insights.unit(t))}${slot((t.wm?'上次净值 · ':'上次单价 · ')+esc(current.at),current.p.toFixed(6))}${slot('上次市值',num(Market.aum(t),p.ccy))}
-  ${markDraft?slot((t.wm?'新净值 · ':'新单价 · ')+esc(markDraft.date),localUnits(markDraft.p))+slot('核对后市值',num(markDraft.value,p.ccy))+slot('估值变动',signed(L.round(markDraft.value-Market.aum(t)),p.ccy)):
+  return head(t.wm?'核对份额净值':'核对持仓单价')+`<div class="card"><h2>${esc(Market.name(t,p))}</h2>${slot(esc(t.c),localUnits(t.q)+' '+Insights.unit(t))}${slot((t.wm?'上次净值 · ':'上次单价 · ')+esc(current.at),current.p.toFixed(6))}${slot('上次市值',num(Market.aum(t),p.ccy))}
+  ${markDraft?slot((t.wm?'新净值 · ':'新单价 · ')+esc(markDraft.date),Market.unitPrice(t,markDraft.p))+slot('核对后市值',num(markDraft.value,p.ccy))+slot('估值变动',signed(L.round(markDraft.value-Market.aum(t)),p.ccy)):
   `<label>${t.wm?'份额净值':'持仓单价'}<input id="markInput" type="text" inputmode="decimal" maxlength="14" placeholder="填写每份的价格"></label><label>估值日期<input type="date" id="markDate" min="${esc(current.at.slice(0,10))}" value="${L.day()}" max="${L.day()}"></label>`}</div>`+
   note('核对份额和估值日期。只更新估值，不增加收支。若份额有变化，请先核对持仓。')+
   (markDraft?rowActions('editMark','confirmMark','确认更新'):btn('previewMark','预览变动','primary full mt'));
@@ -452,7 +452,7 @@ function clearDraft(){RecordUI.clear();review=null;original='';homeText='';draft
 function back(){
  if(working)return true;
  Motion.before('back');
- TradeUI.back();
+ TradeUI.back();WealthUI.back();
  if(RecordUI.back()||SheetUI.back())return true;
  if(SubUI.back()||LocalUI.backLocal())return true;
  if(page==='oldCats')bulkSuggestions=[];
@@ -481,6 +481,7 @@ function parse(s,pic=false){
  if(pic){
    try{
      const r=Market.photo(db,s,L.day());
+     if(r?.initial)return WealthUI.photo(r.initial);
      if(r){if(db.manualMarks?.[r.g])throw Error('该持仓按总市值记录，请核对市值');markPart=(db.securities||[]).findIndex((t,i)=>r.preview.updated[i]!==t);markIndex=r.g;markEntry=null;markDraft=r.preview;return goto('mark')}
      if(page==='quotes')return toast('请选含份额代码、净值及总额的持仓截图');
    }catch(e){return toast(e.message)}
@@ -492,7 +493,7 @@ function checkAck(){if($('#ack')&&!$('#ack').checked)throw Error('请先核实�
 function act(a,d,button=null){
  if(working)return;
  Motion.before(a,button);
- if(RecordUI.act(a,d)||Dashboard.act(a,d)||Pricing.act(a)||SheetUI.act(a,d)||Sales.act(a,d))return;
+ if(WealthUI.act(a,d)||RecordUI.act(a,d)||Dashboard.act(a,d)||Pricing.act(a)||SheetUI.act(a,d)||Sales.act(a,d))return;
  if(TradeUI.act(a,d)||SubUI.act(a,d))return;
  if(Restore.act(a))return;
  if(LocalUI.actLocal(a,d))return;
@@ -695,7 +696,7 @@ window.receive=(key,s)=>{
      versionState=!availableTag?'error':diff>0?'new':'current';
      if(page==='settings')goto('settings',false);return;
    }
-   if(TradeUI.onSheet(key,s)||Pricing.receive(key,s)||SheetUI.receive(key,s))return;
+   if(WealthUI.receive(key,s)||TradeUI.onSheet(key,s)||Pricing.receive(key,s)||SheetUI.receive(key,s))return;
    if(Restore.receive(key,s))return;
    if(key==='appearance'){nightOn=s==='dark';paintTone();if(page==='settings')goto('settings',false);return}
    if(['error','unlocked','busy','image'].includes(key))working=false;

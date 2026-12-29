@@ -374,6 +374,7 @@ const Ledger = (() => {
    }
    if(db.subscriptions!=null)(typeof module==='undefined'?Subscriptions:require('./subscriptions.js')).validate(db.subscriptions);
    if(db.valuationDays!=null||db.repaymentDays!=null)(typeof module==='undefined'?Insights:require('./insights.js')).validate(db);
+   if(db.termDeposits!=null)(typeof module==='undefined'?Wealth:require('./wealth.js')).validate(db);
    replay(db);return db;
  }
  function handoff(db){

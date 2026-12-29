@@ -79,9 +79,22 @@
 .quoteStatus{font-weight:400;font-size:13px;color:var(--muted);text-align:left;justify-content:flex-start;min-width:0}
 .quoteStatus svg{width:14px}
 .dueHead+.valuationLinks,.dailyMove+.dailyMove{border-top:1px solid var(--line)}
-.valTabs{display:flex;gap:5px;padding:4px;background:var(--tint);border-radius:13px;margin-bottom:12px}
-.valTabs button{flex:1;min-height:36px;color:var(--muted);font-size:14px;border-radius:10px}
-.valTabs button[aria-pressed=true]{background:var(--sheet);color:var(--blue);font-weight:650;box-shadow:0 1px 4px #14255217}
+.valGroup{margin:0;color:var(--ink)}
+.valGroup+.valGroup,.valBody{border-top:1px solid var(--line)}
+.valGroup summary{list-style:none;display:flex;align-items:center;gap:8px;padding:13px 0;cursor:pointer;line-height:1.45}
+.valGroup summary::-webkit-details-marker{display:none}
+.valGroup summary small{display:block;font-size:12px;font-weight:400;color:var(--muted)}
+.valGroup summary b{max-width:48%;font-size:16px;text-align:right}
+.valGroup summary{color:var(--ink);font-size:16px}
+.valGroup summary:after{color:var(--muted)}
+.valGroup[open] summary strong{color:var(--blue)}
+.valBody .cnValue{margin:12px 0 0;color:var(--muted);font-size:13px}
+.valBody .fillTools{margin:9px 0 0}
+.valBody .fillTools button{font-size:13px;white-space:nowrap}
+.valBody .hint{margin:10px 0 14px}
+.valGroup .posTop small{flex-shrink:0}
+.valGroup .posTop .wrap{flex-shrink:1}
+.valBody .changeLine>small{overflow-wrap:anywhere}
 .cnValue{margin-bottom:5px;font-size:14px;font-variant-numeric:tabular-nums}
 .fillTools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}
 .fillTools .soft{flex:1}

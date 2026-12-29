@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const root='../app/src/main/assets/';
 const L=require(root+'ledger.js'), I=require(root+'insights.js'), Range=require(root+'range.js'),M=require(root+'market.js');
 const R=require(root+'reconcile.js');
-const at=Date.parse('2026-01-06T10:00:00+08:00');
+const at=Date.parse('2026-01-06T23:00:00+08:00');
 const before='2026-01-05',day='2026-01-06',tomorrow='2026-01-07';
 assert.equal(Range.dates('本周','2027-01-03').start,'2026-12-28');
 assert.equal(Range.dates('本周','2027-01-04').start,'2027-01-04');
@@ -17,7 +17,7 @@ const base={v:1,history:[],batches:[],accounts,asof:before,fxDate:before,rates:{
  {product:'基金账户',bank:'银行',value:100,cny:100,ccy:'CNY'},{product:'自估',bank:'手动',value:30,cny:30,ccy:'CNY'}],
  securities:[{c:'XYZ',g:0,n:'股票',p:10,q:1.5,v:15,d:'2026-01-02'},{c:'ABC001',n:'理财',wm:true,g:0,p:1,q:5,v:5,d:before},
  {c:'123456',n:'基金',g:1,p:1,q:100,v:100,d:before}]};
-const feed='usXYZ|12|10|2026-01-05 12:30:00\nwmABC001|1.01|0|2026-01-06\njj123456|0.99|0|2026-01-06\nUSD|710|705|2026-01-06 09:01:00|712';
+const feed='usXYZ|12|10|2026-01-06 09:30:00\nwmABC001|1.01|0|2026-01-06\njj123456|0.99|0|2026-01-06\nUSD|710|705|2026-01-06 09:01:00|712';
 const report=M.inspect(base,feed,at);
 assert.equal(report.num,4);
 const change=I.track(L.replay(base),{...base,...report.patch},at);

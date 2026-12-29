@@ -21,7 +21,7 @@ def run(b,assets,width,tone):
     js("""()=>{
       const bill=Subscriptions.plan({id:'demo-monthly',name:'音乐会员',ccy:'CNY',cycle:'month',status:'active',amount:13,next:L.day(4),account:'',note:''});
       const header=obj=>Object.assign([],obj);
-      const day=L.day(),prev=L.day(-4),date=Date.parse(L.day(7))/86400000+25569;
+      const day=L.day(),prev=L.day(-1),date=Date.parse(L.day(7))/86400000+25569;
       window.cloud=[[header({7:'状态',15:'交易编号'})],[header({6:'实收金额',13:'订单编号'})],[[.006,.016]],
        [['月结卡','CNY',340,'待还',12,0],['随心付','CNY',110,'待还',0,date],['信用卡','CNY',60,'待还']]];
       db={...sample(),demo:false,autoPrices:false,orders:[],subscriptions:[bill],sheet14:Reconcile.bind(cloud),
@@ -212,6 +212,50 @@ def run(b,assets,width,tone):
     check_total()
     assert js("m.orders.length===1 && L.totals(m).shipped===0")
     assert p.inner_text('#homeNet')=='¥624,379.90'
+    js("""()=>{
+      const date=s=>Date.parse(s)/86400000+25569;
+      const bank='中国工商银行',product='工银理财·示例全球稳健投资开放式美元产品';
+      const prev=L.day(-1);
+      db={...sample(),demo:false,autoPrices:false,asof:prev,fxDate:prev,rates:{CNY:1,USD:7},
+        accounts:[{n:'美元定存',ccy:'USD',b:500},{n:'人民币定期存款',ccy:'CNY',b:200}],
+        orders:[],history:[],friends:[],batches:[],cash:4393,
+        positions:[{bank,product,ccy:'USD',value:99,cny:693}],securities:[]};
+      const deposit=(name,ccy,principal)=>({name,ccy,principal,end:date(L.day(9)),terms:prev+' 开立，1 个月，预计利息 1.00 '+ccy});
+      window.fixture={products:[{bank,n:product,date:date(prev),c:'00ZZ0000',q:100,p:1.002,total:100.2,
+        disclosure:'1'.repeat(22),registration:'Z'+'2'.repeat(13)}],
+        deposits:[deposit('美元定存','USD',500),deposit('人民币定期存款','CNY',200)]};
+      SheetPort.linked=()=>true;SheetPort.readWealth=()=>receive('wealthRows',JSON.stringify(fixture));
+      m=L.replay(L.validate(db));goto('home');window.saves=0;
+    }""")
+    assert p.locator('.dailyMove').count()==1
+    tap('valuation')
+    p.locator('[data-kind=wealth] summary').click()
+    tap('wealthRead')
+    snap('wealthReview')
+    assert js("saves===0&&db.securities.length===0")
+    tap('wealthSave')
+    expect('valuation')
+    assert js("saves===1&&db.securities.length===1&&db.termDeposits.length===2&&m.positions[0].value===100.2&&m.accounts[0].b===500")
+    assert '+¥0.80' in p.inner_text('.total')
+    assert '1.002000' in p.inner_text('[data-kind=wealth]') and '工银理财' in p.inner_text('#view')
+    snap('valuation','Wealth')
+    tap('wealthRead')
+    assert '暂无可补齐' in p.inner_text('#view')
+    js('backAction()')
+    tap('termList')
+    tap('termEdit','0')
+    p.fill('#termInterest','2.00')
+    tap('saveTerm')
+    js('backAction()')
+    assert '+¥1.50' in p.inner_text('.total')
+    p.select_option('#changeDay',js('L.day(-1)'))
+    assert '从表格补齐理财' not in p.inner_text('#view')
+    js('backAction()')
+    expect('home')
+    assert '+¥1.50' in p.inner_text('.dailyMove')
+    tap('assets')
+    tap('quotes')
+    assert '1.002000' in p.inner_text('#view') and '工银理财' in p.inner_text('#view')
     assert not errors,errors
     print('PASS: totals, filters, debt dividers, periods, quotes, holdings and navigation',width,tone)
     p.close()

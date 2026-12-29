@@ -52,12 +52,15 @@ def check(browser, assets, width, theme):
          note:day+' 众安 · XYZ 买入 0.0196 股 @ USD 100.4321。委托 USD 1.95。原有 0.02 股，合计 0.0396 股。'}]}];
        m=L.replay(L.validate(db));goto('home');
     }""")
-    tap('valuation', 'cn')
+    assert page.locator('[data-act="valuation"]').count() == 1
+    assert '+¥65.00' in page.inner_text('.dailyMove')
+    tap('valuation')
     assert '+¥65.00' in page.inner_text('.total')
+    assert page.locator('.valGroup summary strong').all_text_contents() == ['A 股', '基金', '美股', '理财', '汇率变动']
+    page.locator('[data-kind="cn"] summary').click()
     assert '¥1,500.00' in page.inner_text('.cnValue')
     snap('mainland')
-    tap('valScope', 'book')
-    assert '上次估值' in page.inner_text('#view')
+    assert '上次估值' not in page.inner_text('#view')
     tap('portfolio')
     tap('pic')
     assert js("page==='tradeEdit'&&saves===0")

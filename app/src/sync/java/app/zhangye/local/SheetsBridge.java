@@ -39,7 +39,8 @@ public final class SheetsBridge {
     private volatile boolean closed;
     private final SheetSession session=new SheetSession(SystemClock::elapsedRealtime);
     private volatile String approval;
-    private volatile boolean holdingNotes;
+    private enum Read { LEDGER, HOLDINGS, WEALTH }
+    private volatile Read mode;
     SheetsBridge(Activity a,BiConsumer<String,String> fn){
         host=a;emit=fn;preference=Vault.accountPreference(a);
         link=Vault.linkPreference(a);
@@ -84,19 +85,20 @@ public final class SheetsBridge {
         }catch(Exception e){return false;}
         finally{busy.set(false);}
     }
-    @JavascriptInterface public void read(){start(null,false,false);}
-    @JavascriptInterface public void choose(){start(null,true,false);}
-    @JavascriptInterface public void readHoldings(){start(null,false,true);}
+    @JavascriptInterface public void read(){start(null,false,Read.LEDGER);}
+    @JavascriptInterface public void choose(){start(null,true,Read.LEDGER);}
+    @JavascriptInterface public void readHoldings(){start(null,false,Read.HOLDINGS);}
+    @JavascriptInterface public void readWealth(){start(null,false,Read.WEALTH);}
     @JavascriptInterface public String stage(String json){return closed||busy.get()?"":session.stage(json);}
     @JavascriptInterface public void dismiss(){if(!busy.get())session.dismiss();}
     @JavascriptInterface public void confirm(String id){
         if(closed||busy.get())return;
         if(!session.matches(id)){fail(SheetSession.EXPIRED);return;}
-        start(id,false,false);
+        start(id,false,Read.LEDGER);
     }
-    private void start(String pending,boolean choose,boolean holdings){
+    private void start(String pending,boolean choose,Read operation){
         if(closed||!busy.compareAndSet(false,true))return;
-        holdingNotes=holdings;
+        mode=operation;
         approval=pending;
         if(pending==null)session.dismiss();
         io.execute(()->{
@@ -164,7 +166,11 @@ public final class SheetsBridge {
         io.execute(()->{
             try{
                 SheetSession.Api api=(path,body)->http(token,path,body);
-                if(holdingNotes){
+                if(mode==Read.WEALTH){
+                    done("wealthRows",WealthSheet.read(api).toString());
+                    return;
+                }
+                if(mode==Read.HOLDINGS){
                     // A fixed, read-only request. No sync session or upload ticket is created.
                     String range=URLEncoder.encode("'持仓明细'!B5:D100","UTF-8");
                     String fields=URLEncoder.encode("sheets(data(rowData(values(effectiveValue,note))))","UTF-8");

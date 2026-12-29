@@ -88,10 +88,8 @@ const Reconcile=(()=>{
    for(const key of totals.keys())ok(F.has(key),'表格结算缺少对应的往来项目');
    return {F,sources,lastF};
  }
- function prepareFriends(db,d,remote,base,ops,up,down,conflicts){
-   const refs=new Map(),byKey=new Map(),here=new Map(),reserved=new Set([...remote.F.keys()].map(k=>k.toLowerCase()));
-   let last=remote.lastF;
-   const attach=(id,f)=>{refs.set(id,f);byKey.set(f.key,id)};
+ function mobileProjects(db){
+   const here=new Map();
    for(const r of db.batches.flatMap(b=>b.rows))if(r.basis==='权责发生'){
      const id='AC-'+r.id;
      here.set(id,book({id,person:r.person,title:r.memo,date:serial(r.date),direction:r.type==='收入'?'应收':'应付',
@@ -100,9 +98,113 @@ const Reconcile=(()=>{
    for(const f of db.friends){
      if(f.id.startsWith('LOC-')){
        here.set(f.id,book({id:f.id,person:f.person,title:f.title,date:0,direction:f.remain>0?'应收':'应付',amount:Math.abs(f.remain),note:'期初往来'},f.ccy,f.nativeAmount,f.bookFx));
-     }else if(remote.F.has(f.id)){
+     }
+   }
+   for(const f of here.values())f.key=project(f);
+   return here;
+ }
+ const valueF=f=>f.direction==='应收'?f.amount:-f.amount;
+ const noteF=f=>f.note.replace(otherFx,'');
+ const onlyRate=(a,b)=>!!a.ccy&&same(a,b,['id','key','person','title','direction','date','ccy','nativeAmount'])&&
+   noteF(a)===noteF(b)&&a.bookFx!==b.bookFx;
+ function applySheetFriend(d,f){
+   const accrual=f.id.startsWith('AC-ZY-');
+   const item=accrual?d.batches.flatMap(b=>b.rows).find(r=>'AC-'+r.id===f.id):
+     d.friends.find(x=>x.id===f.id);
+   for(const k of ['corrected','ccy','bookFx','nativeAmount','nativeRemain','fxMode','fxAt','feePct','feeCount','sellFx','provisionalFx'])delete item[k];
+   if(accrual){
+     Object.assign(item,{date:day(f.date),person:f.person,memo:f.title,category:noteF(f).replace(/^权责发生｜/,''),
+       type:f.direction==='应收'?'收入':'支出',account:f.direction==='应收'?'应收款':'应付款',
+       ccy:f.ccy||'CNY',amount:f.nativeAmount||f.amount,bookFx:f.bookFx||1,net:valueF(f)});
+   }else Object.assign(item,{person:f.person,title:f.title,remain:valueF(f),...nativeFields(f)});
+ }
+ // Compare the opening claim, never the outstanding balance after local payments.
+ // A quote is not a principal. Keep both valuations unless the user chooses to align them.
+ function reviewFriends(d,remote,base,decisions,ops,up,down,conflicts){
+   const here=mobileProjects(d),review=[],handled=new Set(),apart=new Map(),ack=new Set();
+   const resolved=new Set(),rebuild=new Set();
+   for(const f of d.friends){
+     if(tagged(f.id))continue;
+     const sheet=remote.F.get(f.id),old=base.F.get(f.id);
+     if(!sheet||sheet.id!==f.id||!old||!['应收','应付'].includes(remote.rows[sheet.row-5][6])||
+        remote.rows[sheet.row-5][14]||(!f.corrected&&!f.ccy&&old.amount===sheet.amount&&old.bookFx===sheet.bookFx))continue;
+     const orig=f.ccy&&f.ccy!=='CNY'?f:!f.corrected&&old.ccy&&valueF(old)===f.remain?old:null;
+     if(!f.corrected&&!orig&&f.remain!==valueF(old))continue;
+     const local={id:f.id,key:f.id,person:f.person,title:f.title,direction:f.remain>0?'应收':'应付',
+       date:old.date,amount:Math.abs(f.remain),note:old.note,...(orig?nativeFields(orig):{})};
+     here.set(f.id,local);
+   }
+   for(const [id,phone] of here){
+     const managed=tagged(id),sheet=managed?remote.sources.get(id):remote.F.get(id);
+     if(!sheet)continue;
+     const old=managed?base.sources.get(id):base.F.get(id);
+     const enriched=old?.provisionalFx&&!sheet.provisionalFx&&eqF({...old,bookFx:sheet.bookFx},sheet);
+     if(enriched&&!managed&&!d.friends.find(x=>x.id===id)?.corrected)continue;
+     if(old&&!eqF(old,sheet))ack.add(old.key);
+     if(eqF(phone,sheet)){
+       resolved.add(id);
+       if(old&&!eqF(old,sheet))down.push('核实已一致的往来 · '+describe(sheet));
+       continue;
+     }
+     const rateOnly=onlyRate(phone,sheet);
+     const link=remote.rows[sheet.row-5][26];
+     const direct=managed&&sheet.row>=1270&&sheet.row<=1705;
+     const canPush=!sheet.paid&&!sheet.paidIn&&!sheet.provisionalFx&&(direct||!!link&&rateOnly);
+     const side=decisions?.get(id);
+     const selected=side==='sheet'||side==='phone'&&canPush?side:'';
+     const why=sheet.paid||sheet.paidIn?'已有结算，保留表格原始记录':!canPush?'表格由其他单元格计算，仅可读取':'';
+     review.push({id,phone,sheet,rateOnly,selected,canPush,why,...(link&&rateOnly&&canPush?{link}:{})});
+     handled.add(id);
+     if(!selected){
+       if(rateOnly){
+         apart.set(id,phone);
+         // An older installation may derive the phone rate from its cached
+         // Sheet row. Pin it before accepting a newer baseline for other items.
+         const local=!managed&&d.friends.find(f=>f.id===id);
+         if(local&&!local.ccy)Object.assign(local,nativeFields(phone));
+       }
+       else conflicts.push('请选择要保留的往来 · '+sheet.person+' · '+sheet.title);
+       continue;
+     }
+     resolved.add(id);
+     if(selected==='sheet'){
+       applySheetFriend(d,sheet);
+       rebuild.add(id);
+       down.push('采用表格 · '+describe(sheet));
+     }else{
+       if([...remote.F.values()].some(x=>x.id!==id&&x.key.toLowerCase()===phone.key.toLowerCase())||
+          ops.some(x=>x.key?.toLowerCase()===phone.key.toLowerCase())){
+         conflicts.push('同名往来已存在 · '+phone.title);continue;
+       }
+       const updated={...phone,row:sheet.row,paid:0,remain:valueF(phone)};
+       const op={...phone,kind:'friendEdit',row:sheet.row,prior:sheet};
+       if(!direct)op.link=link;
+       ops.push(op);
+       up.push((rateOnly?'更新汇率':'更新往来')+' · '+describe(phone)+' · '+(op.link?op.link.sheet+'!F'+op.link.row:'原行 '+sheet.row));
+       remote.F.delete(sheet.key);remote.F.set(updated.key,updated);
+       if(managed)remote.sources.set(id,updated);
+     }
+   }
+   if(rebuild.size){
+     // Recompute any unsent instalments once, retaining external transaction IDs.
+     try{
+       const edit={cascade:r=>payment(r)&&rebuild.has(r.target),fixed:r=>base.T.has(ta(r))||
+         base.T.has('FR-'+base.sources.get(r.target)?.key)&&r.sheetId==='FR-'+r.target};
+       L.replay(d,edit);
+     }catch(e){conflicts.push('所选往来与已有结算不符 · '+e.message)}
+   }
+   if(d.localCorrections)d.localCorrections=d.localCorrections.filter(x=>
+     !(x.kind==='friend'&&resolved.has(x.id)||x.kind==='row'&&resolved.has('AC-'+x.id)));
+   return {review,handled,apart,ack};
+ }
+ function prepareFriends(db,d,remote,base,ops,up,down,conflicts,review){
+   const refs=new Map(),byKey=new Map(),here=mobileProjects(db),reserved=new Set([...remote.F.keys()].map(k=>k.toLowerCase()));
+   let last=remote.lastF;
+   const attach=(id,f)=>{refs.set(id,f);byKey.set(f.key,id)};
+   for(const f of db.friends){
+     if(!f.id.startsWith('LOC-')&&remote.F.has(f.id)){
        const found=remote.F.get(f.id);
-       if(!f.corrected&&(!f.ccy||f.ccy==='CNY')&&found.ccy&&!found.provisionalFx&&
+       if(!review.handled.has(f.id)&&!f.corrected&&(!f.ccy||f.ccy==='CNY')&&found.ccy&&!found.provisionalFx&&
           found.amount*(found.direction==='应收'?1:-1)===f.remain){
          Object.assign(d.friends.find(v=>v.id===f.id),nativeFields(found));
          if(!base.F.get(f.id)?.ccy||base.F.get(f.id)?.provisionalFx)
@@ -112,9 +214,9 @@ const Reconcile=(()=>{
      }
    }
    for(const [id,f] of here){
-     f.key=project(f);
      const there=remote.sources.get(id);
      if(there){
+       if(review.handled.has(id)){attach(id,there);continue}
        if(!eqF(f,there))conflicts.push('同编号往来内容不同 · '+describe(f));
        else if(!base.sources.has(id))down.push('已登记，仅关联往来 · '+describe(f));
      }else if(!tagged(id)||reserved.has(f.key.toLowerCase())||/[|｜]/.test(f.person+f.title)){
@@ -153,7 +255,7 @@ const Reconcile=(()=>{
    };
    return {refs,byKey,mapTx};
  }
- function verifyFriends(d,refs,ops,conflicts){
+ function verifyFriends(d,refs,ops,conflicts,apart,cloud){
    const expected=new Map();
    for(const [id,f] of refs)expected.set(id,f.remain);
    for(const op of ops)if(op.kind==='tx'&&payment(op)){
@@ -167,7 +269,18 @@ const Reconcile=(()=>{
      const after=L.replay(d),values=new Map(after.friends.map(f=>[f.id,f.remain]));
      const rows=new Map(after.history.map(x=>[x.id,x]));
      for(const batch of d.batches)if(batch.fromSheet)batch.rows=batch.rows.map(r=>rows.get(r.id));
-     for(const [id,remaining] of expected)if((values.get(id)||0)!==remaining)conflicts.push('双方待结金额不一致 · '+refs.get(id).title);
+     for(const [id,remaining] of expected){
+       const f=refs.get(id),local=apart.get(id);
+       let want=remaining;
+       if(local){
+         const settled=[...cloud.T.values(),...ops.filter(x=>x.kind==='tx')].filter(t=>payment(t)&&t.target===f.key);
+         const units=L.round(settled.reduce((sum,t)=>sum+t.amount,0));
+         const reduced=settled.length&&settled[0].ccy!=='CNY'?L.round(units*local.bookFx):units;
+         want=L.round(Math.sign(valueF(local))*(local.amount-reduced));
+         if(!!want!==!!remaining)conflicts.push('两边结清状态会不同，请先核对汇率 · '+f.title);
+       }
+       if((values.get(id)||0)!==want)conflicts.push('双方待结金额不一致 · '+f.title);
+     }
    }catch(e){conflicts.push('请复核表格往来与本机记录 · '+e.message)}
    return [...refs].map(([id,f])=>[f.key,expected.get(id)]);
  }
@@ -211,8 +324,9 @@ const Reconcile=(()=>{
    if(raw[5])baseline[5]=raw[5];
    return {v:1,raw:baseline};
  }
- function checkBase(old,remote){
+ function checkBase(old,remote,reviewed=new Set()){
    for(const [key,f] of old.F){
+     if(reviewed.has(key))continue;
      const current=remote.F.get(key);
      const previous=f.provisionalFx&&current&&!current.provisionalFx?{...f,bookFx:current.bookFx}:f;
      ok(current&&eqF(previous,current),'旧往来被修改或缺失 · '+f.title+'，请先核对原表');
@@ -242,6 +356,13 @@ const Reconcile=(()=>{
    }
    for(const op of ops){
      if(op.kind==='sub')continue;
+     if(op.kind==='friendEdit'){
+       const prev=op.prior;
+       receivable+=Math.max(0,valueF(op))-Math.max(0,valueF(prev));
+       payable+=Math.max(0,-valueF(op))-Math.max(0,-valueF(prev));
+       net+=valueF(op)-valueF(prev);
+       continue;
+     }
      if(op.kind==='friend'){
        if(op.direction==='应收'){receivable+=op.amount;net+=op.amount}
        else {payable+=op.amount;net-=op.amount}
@@ -270,11 +391,14 @@ const Reconcile=(()=>{
    let p;
    if(options.onlySubs){
      ok(!db.demo&&db.sheet14?.v===1,'请先绑定个人账本');
-     checkBase(parse(db.sheet14.raw),parse(raw));
+     // Subscription previews neither acknowledge nor revalue the ledger.
+     const before=parse(db.sheet14.raw),current=parse(raw),quoted=new Set();
+     for(const [key,f] of before.F)if(current.F.has(key)&&onlyRate(f,current.F.get(key)))quoted.add(key);
+     checkBase(before,current,quoted);
      ok(raw[5],'当前表格没有「订阅计划」页，请先核对绑定的表格');
      p={onlySubs:true,ops:[],up:[],down:[],conflicts:[],skips:[],remaining:[],impact:impact(raw,[]),raw,data:L.copy(db)};
    }else{
-     p=ledgerPlan(db,raw);
+     p=ledgerPlan(db,raw,options.friendDecisions);
      if(raw[3].some(x=>x.length>4))(typeof module==='undefined'?Insights:require('./insights.js')).mergeDates(p,raw[3]);
    }
    if(raw[5]){
@@ -284,16 +408,25 @@ const Reconcile=(()=>{
    else if(db.subscriptions?.length)p.skips.push('此表缺少「订阅计划」页，本次未同步订阅');
    return p;
  }
- function ledgerPlan(db,raw){
+ function ledgerPlan(db,raw,decisions){
    ok(!db.demo&&db.sheet14?.v===1,'请先用个人更新包补充这份账本，演示账本不能连接');
-   const remote=parse(raw),base=parse(db.sheet14.raw);checkBase(base,remote);
-   const d=L.copy(db),m=L.replay(db),ops=[],up=[],down=[],skips=[],conflicts=[];
+   const cloud=parse(raw),base=parse(db.sheet14.raw);
+   const remote={...cloud,F:new Map(cloud.F),sources:new Map(cloud.sources)};
+   const ops=[],up=[],down=[],skips=[],conflicts=[];
+   db=L.copy(db);
+   const review=raw[4]?reviewFriends(db,remote,base,decisions,ops,up,down,conflicts):null;
+   checkBase(base,cloud,review?.ack);
+   const friendChoices=review?.review||[];
+   if(conflicts.length)return {friendChoices,ops,up,down,skips,remaining:[],conflicts,data:db,raw,impact:null};
+   const d=L.copy(db),m=L.replay(db);
    // A phone-only correction is not a new transaction or permission to overwrite a remote row.
    for(const {kind,id} of db.localCorrections||[]){
+     if(review?.handled.has(kind==='row'?'AC-'+id:id))continue;
      const msg=({row:'流水',friend:'往来',order:'订单'})[kind];
-     if(msg)skips.push(msg+'已在手机更正，原表未覆盖 · '+id);
+     const friend=kind==='friend'&&db.friends.find(x=>x.id===id);
+     if(msg)skips.push(msg+'已在手机更正，原表未覆盖 · '+(friend?friend.person+' · '+friend.title:id));
    }
-   const fx=raw[4]?prepareFriends(db,d,remote,base,ops,up,down,conflicts):null;
+   const fx=raw[4]?prepareFriends(db,d,remote,base,ops,up,down,conflicts,review):null;
    const mapTx=fx?.mapTx||txRow;
    const byid=new Map(m.history.filter(x=>!x.basis).map(x=>mapTx(x)).map(t=>[t.id,t]));
    const local=new Map(m.orders.map(x=>[x.id,x]));
@@ -408,6 +541,14 @@ const Reconcile=(()=>{
          const f=fx.refs.get(b.target);
          if(f.provisionalFx){conflicts.push('未核实原表中的外币汇率 · '+f.title);continue}
          t.projectRow=f.row;t.projectFx=f.bookFx;t.projectUnits=f.nativeAmount;
+         if(review.apart.has(b.target)){
+           // Same native payment on both sides, each clears its own valuation.
+           // Round the cumulative amount to avoid a last-instalment penny.
+           const prior=[...remote.T.values(),...ops.filter(x=>x.kind==='tx')].filter(x=>payment(x)&&x.target===f.key);
+           const units=L.round(prior.reduce((sum,x)=>sum+x.amount,0)),total=L.round(units+t.amount);
+           if(total>f.nativeAmount||prior.some(x=>x.ccy!==t.ccy))conflicts.push('请核对原币结算 · '+f.title);
+           t.settledCny=L.round(L.round(total*f.bookFx)-L.round(units*f.bookFx));
+         }
          if(!(t.settledCny>0))conflicts.push('请核实外币结算折算额 · '+t.target);
        }
      }else if(!ordinary(t)||!(/^(XY-\d{19}|ZY-[0-9a-zA-Z-]{3,90})$/.test(t.id))){
@@ -424,8 +565,8 @@ const Reconcile=(()=>{
      ops.push({...t,kind:'tx',date:serial(t.date),row:++tr});up.push(textT(t));
    }
    if(tr>1205||or>250||ops.length>80)conflicts.push('超出表格容量或单次 80 项限制，请先核对原表');
-   const remaining=fx&&!conflicts.length?verifyFriends(d,fx.refs,ops,conflicts):[];
-   return {ops,up,down,skips,remaining,conflicts:[...new Set(conflicts)],data:d,raw,impact:conflicts.length?null:impact(raw,ops)};
+   const remaining=fx&&!conflicts.length?verifyFriends(d,fx.refs,ops,conflicts,review.apart,cloud):[];
+   return {friendChoices,ops,up,down,skips,remaining,conflicts:[...new Set(conflicts)],data:d,raw,impact:conflicts.length?null:impact(raw,ops)};
  }
  function finish(p,raw){
    ok(!p.conflicts.length,'存在冲突，不能写入');
@@ -438,10 +579,17 @@ const Reconcile=(()=>{
    }
    const dates=rows=>JSON.stringify(rows[3].filter(x=>x.length>4).map(x=>[x[0],x[4],x[5]]));
    ok(dates(p.raw)===dates(raw),'还款日已变化，请重新核对');
-   const remote=parse(raw);checkBase(parse(p.raw),remote);
+   const remote=parse(raw),original=parse(p.raw);
+   const edits=p.ops.filter(x=>x.kind==='friendEdit');
+   for(const op of edits){
+     const prev=original.F.get(op.prior.key);
+     ok(prev&&prev.row===op.row&&eqF(prev,op.prior)&&!prev.paid&&prev.id===op.id&&
+       (prev.key===op.key||!remote.F.has(prev.key)),'原往来核对失败 · '+op.title);
+   }
+   checkBase(original,remote,new Set(edits.map(x=>x.prior.key)));
    for(const op of p.ops){
      if(op.kind==='sub')continue;
-     if(op.kind==='friend'){
+     if(op.kind==='friend'||op.kind==='friendEdit'){
        const f=remote.F.get(op.key);
        ok(f&&eqF(op,f)&&op.row===f.row,'往来回读不符 · '+op.title);
      }else if(op.kind==='tx'){
@@ -460,7 +608,6 @@ const Reconcile=(()=>{
      ok(Number.isFinite(v)&&L.round(v)===x.next,'表格余额回读不符 · '+x.name+'。请检查公式或其他改动');
    }
    const allowed=new Set(p.ops.filter(x=>x.kind!=='sub').map(x=>x.id));
-   const original=parse(p.raw);
    for(const [key,f] of remote.F)ok(original.F.has(key)||allowed.has(f.id),'核验时发现新的往来，请重新同步');
    for(const k of ['T','O'])for(const [id,item] of remote[k]){
      const old=original[k].get(id);

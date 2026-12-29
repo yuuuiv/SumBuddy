@@ -1,6 +1,36 @@
 .subLink{display:flex;align-items:center;gap:6px;margin:0 0 12px;padding:10px 13px}
 .subLink small{font-weight:400}
 .syncChoice .two button{padding-inline:5px;font-size:14px}
+/* Aligned valuations share a single principal. The numbers are the controls. */
+.rateTip,.compareResult,.compareItem,.compareBulk span{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.rateTip{margin:-1px 0 12px}
+.compareBulk{margin-top:14px;padding:0 2px}
+.compareBulk .spread{flex-wrap:wrap;gap:4px 12px;font-size:14px}
+.compareBulk .row{gap:14px}
+.compareBulk .link{font-size:14px;min-height:42px}
+.compareBulk .link:last-child{margin-left:auto;color:var(--muted);font-weight:500}
+.card.friendCompare{margin:0 0 10px;padding:14px}
+.compareHead{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 10px;overflow-wrap:anywhere}
+.compareHeading,.compareHead strong{font-size:16px;overflow-wrap:anywhere}
+.compareHead b{font-size:14px;letter-spacing:.05px;font-variant-numeric:tabular-nums}
+.compareItem{margin-top:1px}
+.syncCount.two,.friendCompare .two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.friendCompare .two{margin-top:11px;gap:8px}
+.rateSide{padding:9px 10px 10px;border-radius:11px;border:1px solid var(--line);background:var(--field);display:flex;align-items:stretch;justify-content:flex-start;flex-direction:column;gap:2px;text-align:left;min-width:0;overflow-wrap:anywhere}
+.rateSource{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--muted);font-weight:500}
+.rateSource i{display:grid;place-items:center;border-radius:50%;border:1px solid var(--line);height:17px;width:17px;background:var(--sheet)}
+.rateSource svg{width:13px;height:13px;stroke-width:3;visibility:hidden}
+.rateSide[aria-pressed=true]{border-color:var(--blue);background:var(--tint);color:var(--blue);box-shadow:inset 0 0 0 .5px var(--blue)}
+.rateSide[aria-pressed=true] .rateSource{color:var(--blue);font-weight:600}
+.rateSide[aria-pressed=true] i{border-color:var(--blue);background:var(--blue);color:var(--cta)}
+.rateSide[aria-pressed=true] svg{visibility:visible}
+.rateSide .num{font-weight:650;font-size:19px;line-height:1.35;letter-spacing:0}
+.rateSide .quote,.compareMeta{color:var(--muted);font-size:12px;font-weight:400}
+.rateSide strong{font-size:14px}
+.rateSide:disabled{opacity:.82}
+.rateSide:disabled i{visibility:hidden}
+.compareResult{font-size:12px;margin-top:8px}
+@media(max-width:365px){.card.friendCompare{padding:12px}.rateSide{padding:8px}.rateSide .num{font-size:17px}.rateSide .quote{font-size:11px}}
 .subHome{display:flex;align-items:center;gap:8px;text-align:left;width:100%;margin-top:8px;padding:10px 13px}
 .subHome strong,.subHome small{display:block}
 .subHome strong{font-size:15px;font-weight:600}

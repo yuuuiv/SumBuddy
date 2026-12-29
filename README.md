@@ -4,6 +4,12 @@ Sum 是合计，Buddy 是搭子。SumBuddy 是一个 Android 记账工具，可�
 
 [下载最新版 SumBuddy.apk](https://github.com/yuuuiv/SumBuddy/releases/latest/download/SumBuddy.apk) · [版本记录](https://github.com/yuuuiv/SumBuddy/releases)
 
+## 1.8.2 更新
+
+- 同步时，原币本金、方向和其他内容相同的往来会单列在「仅汇率不同」。默认各自保留，两端继续按原汇率估值。选择「保留手机」会预览更新表格，选择「保留表格」会预览更新手机。可按相同币种、汇率和来源批量选择。再点一次撤销，返回放弃。
+- 同一编号的往来若有本金或其他内容差异，需逐笔选择。应用创建的未结算往来可在原行更新，保留编号。已结算记录、受保护区域和未核实的公式不会被覆盖。
+- 已验证的分摊链接只支持修改对应来源行的固定汇率。预览会列出工作表和单元格，需另行勾选，最后确认才会提交。汇率变动不新增收支。已发生原币结算时，两端可按各自汇率核销同样的原币金额。
+
 ## 1.8.1 更新
 
 - 修复部分旧往来把港币、美元或韩元显示成人民币的问题。往来列表按币种分别显示每个人的净收付，明细保留原币金额，资产汇总继续使用人民币折合额。
@@ -116,3 +122,5 @@ gradle :app:assembleRelease -Plite -PpersonalSheets
 构建时从 `index.html` 生成 WebView 可加载的脚本和样式清单。发布前安装 Python Playwright 和 Chromium，运行 `python tests/apk_webview.py SumBuddy.apk`。如使用本机 Chrome，追加 `--channel chrome`。测试从 APK 读取已编译的清单和网页，在 Chromium 中模拟资源加载，检查两种同步入口、取消预览及日元汇率选项。所有账本与网络请求均使用模拟数据。
 
 使用模拟账本验证打包页面可运行 `python tests/corrections_ui.py SumBuddy.apk`。该测试覆盖跨入口详情、修改预览、部分结算、汇率选择、切换口径与重新加载。
+
+运行 `node tests/valuation-sync.cjs` 和 `python tests/sync_choices_ui.py SumBuddy.apk` 可验证汇率比对、按笔选择、批量撤销、同步确认和回读。这些测试使用模拟账本。

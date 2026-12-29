@@ -87,7 +87,7 @@ final class SheetRequests {
         // Retain the template's date, account, type, direction and debt protections.
         return original.replace(guard,"IF(K"+row+"<>\"CNY\","+checkFx+",");
     }
-    private static void writable(JSONArray protect,int row,int col)throws Exception{
+    static void writable(JSONArray protect,int row,int col)throws Exception{
         if(protect!=null)for(int k=0;k<protect.length();k++){
             JSONObject guard=protect.getJSONObject(k),area=guard.optJSONObject("range");
             if(guard.optBoolean("warningOnly"))continue;
@@ -104,6 +104,78 @@ final class SheetRequests {
         if(a instanceof Number&&b instanceof Number)
             return Double.compare(((Number)a).doubleValue(),((Number)b).doubleValue())==0;
         return a.equals(b);
+    }
+    // Literal fields in a mobile-created claim. A blank is a cleared input, not
+    // a formula or zero. Never replace a computed column or its formatting.
+    private static Map<Integer,Object> inputs(JSONObject f)throws Exception{
+        String c=currency(f),id=f.getString("id"),dir=f.getString("direction"),who=f.getString("person"),title=f.getString("title");
+        String note=f.getString("note");
+        int date=f.getInt("date");
+        check(who.matches("[^|｜]{1,40}")&&title.matches("[^|｜]{1,200}")&&note.length()<=300);
+        check(("应收".equals(dir)||"应付".equals(dir))&&date==f.getDouble("date")&&date>=0&&date<109575);
+        String key=dir.substring(1)+"｜"+who+"｜"+title+(date==0?"":"｜"+java.time.LocalDate.ofEpochDay(date-25569L));
+        check(key.equals(f.getString("key")));
+        Map<Integer,Object> fields=new LinkedHashMap<>();
+        fields.put(0,who);fields.put(1,title);fields.put(6,dir);fields.put(7,f.getDouble("amount"));
+        fields.put(8,"");fields.put(9,"");fields.put(14,"");fields.put(15,date==0?"":date);
+        fields.put(16,note);fields.put(17,id);
+        unit("CNY",f.getDouble("amount"));
+        if(!"CNY".equals(c)){
+            double amount=f.getDouble("nativeAmount"),fx=f.getDouble("bookFx");
+            unit(c,amount);rate(fx);
+            check(java.math.BigDecimal.valueOf(amount).multiply(java.math.BigDecimal.valueOf(fx))
+                .setScale(2,java.math.RoundingMode.HALF_UP).doubleValue()==f.getDouble("amount"));
+            if("JPY".equals(c)){
+                fields.put(7,"");fields.put(8,amount);fields.put(9,fx);
+            }else if(!id.equals(key)){
+                String prefix="[FX "+c+" "+decimal(amount)+" "+rate(fx)+"] ";
+                check(note.startsWith(prefix));note=note.substring(prefix.length());
+            }
+        }
+        if(!id.equals(key))check(id.startsWith("LOC-")?date==0&&note.equals("期初往来"):date>0&&note.startsWith("权责发生｜"));
+        return fields;
+    }
+    private static void editFriend(Read api,JSONArray requests,int sheet,int row,JSONArray cells,JSONArray protect,
+                                   JSONObject op,Set<String> changedRates)throws Exception{
+        JSONObject prior=op.getJSONObject("prior");
+        String id=op.getString("id");
+        check(prior.getInt("row")==row&&prior.getString("id").equals(id)&&prior.getDouble("paid")==0);
+        check(number(cells,11)==0&&number(cells,12)==number(cells,10)
+            &&number(cells,10)==prior.getDouble("amount")*("应收".equals(prior.getString("direction"))?1:-1));
+        check(cells.getJSONObject(24).getJSONObject("effectiveValue").getString("stringValue").equals(prior.getString("key"))
+            &&"有效".equals(cells.getJSONObject(23).getJSONObject("effectiveValue").getString("stringValue")));
+        Map<Integer,Object> old=inputs(prior),next=inputs(op);
+        if(op.has("link")){
+            for(String field:new String[]{"key","person","title","direction","date","ccy","nativeAmount","note"})
+                check(equalCell(prior.get(field),op.get(field)));
+            check(!cells.getJSONObject(17).has("userEnteredValue")&&!cells.getJSONObject(14).has("userEnteredValue"));
+            int source=LinkedFx.sourceSheet(api,cells,op),sourceRow=op.getJSONObject("link").getInt("row");
+            check(source!=sheet&&changedRates.add(source+"_"+sourceRow));
+            put(requests,source,sourceRow,6,op.getDouble("bookFx"));
+            return;
+        }
+        check(row>=1270&&id.matches("(AC-ZY-|LOC-)[a-zA-Z0-9-]{3,90}"));
+        for(int i=0;i<25;i++){
+            JSONObject cell=cells.getJSONObject(i);
+            JSONObject raw=cell.optJSONObject("userEnteredValue");
+            if(!old.containsKey(i)){
+                check(raw!=null&&raw.has("formulaValue"));continue;
+            }
+            Object was="";
+            if(raw!=null){
+                check(raw.has("numberValue")||raw.has("stringValue"));
+                was=raw.get(raw.has("numberValue")?"numberValue":"stringValue");
+            }else check(!cell.has("effectiveValue"));
+            check(equalCell(was,old.get(i)));
+            Object value=next.get(i);
+            if(equalCell(was,value))continue;
+            check(!cell.has("note")&&!cell.has("chipRuns")&&i!=17&&i!=14);
+            writable(protect,row,i);
+            if(!"".equals(value))put(requests,sheet,row,i+1,value);
+            else requests.put(new JSONObject().put("updateCells",new JSONObject()
+                .put("range",range(sheet,row,i+1,i+1)).put("fields","userEnteredValue")
+                .put("rows",new JSONArray().put(new JSONObject().put("values",new JSONArray().put(new JSONObject()))))));
+        }
     }
     // The bridge accepts exactly the thirteen literal plan columns. Keep schedule operations
     // separate from both income/expense writes and the cash ledger's formula templates.
@@ -167,13 +239,14 @@ final class SheetRequests {
         // Recheck actual user-entered cells, including apparently empty formulas and notes.
         StringBuilder query=new StringBuilder("?fields=").append(enc("sheets(properties(sheetId,title),protectedRanges(range,warningOnly),data(startRow,rowData(values(note,userEnteredValue,effectiveValue,chipRuns))))"));
         Map<String,JSONObject> targets=new HashMap<>();
-        Set<String> unique=new HashSet<>();
+        Set<String> unique=new HashSet<>(),changedRates=new HashSet<>();
         Map<Integer,JSONObject> nativePayments=new HashMap<>();
         for(int i=0;i<ops.length();i++){
             JSONObject op=ops.getJSONObject(i);
             boolean tx=op.getString("kind").equals("tx");
             check(unique.add(op.getString("id")));
-            boolean friend=op.getString("kind").equals("friend");
+            boolean edit=op.getString("kind").equals("friendEdit");
+            boolean friend=edit||op.getString("kind").equals("friend");
             int row=op.getInt("row");
             if("sub".equals(op.getString("kind"))){
                 check(row>=4&&row<=503&&targets.put(key(SUB,row),op)==null);
@@ -181,7 +254,7 @@ final class SheetRequests {
                 continue;
             }
             String s=tx?TX:friend?FR:XY;
-            check(tx?row>=6&&row<=1205:friend?row>=1270&&row<=1705:row>=5&&row<=250);
+            check(tx?row>=6&&row<=1205:friend?row>=(edit&&op.has("link")?6:1270)&&row<=1705:row>=5&&row<=250);
             check(targets.put(key(s,row),op)==null);
             if(tx&&foreign(op)&&op.getString("type").startsWith("往来")){
                 int fr=op.getInt("projectRow");
@@ -243,6 +316,10 @@ final class SheetRequests {
                         op.getDouble("nativeAmount")==txOp.getDouble("projectUnits")&&op.getDouble("bookFx")==txOp.getDouble("projectFx"));
                     if(!adjusted.equals(current))formula(requests,s,row,12,adjusted);
                     if(kind.equals("existing"))continue;
+                }
+                if(friend&&kind.equals("friendEdit")){
+                    editFriend(metadata,requests,s,row,cells,protect,op,changedRates);
+                    continue;
                 }
                 for(int col=0;col<(tx?22:friend?25:16);col++){
                     if((tx&&col>=7&&col<=14)||(friend&&((col>=2&&col<=5)||(col>=10&&col<=13)||col>=18))){

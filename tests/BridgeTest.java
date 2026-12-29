@@ -121,9 +121,60 @@ final class BridgeTest {
             JSONObject start=hkWrites.getJSONObject(i).getJSONObject("updateCells").getJSONObject("start");
             if(start.getInt("sheetId")==99)ok(start.getInt("columnIndex")==11);
         }
+        fxSource.getJSONObject(5).put("userEnteredValue",new JSONObject().put("numberValue",.8333));
+        fxSource.getJSONObject(6).put("userEnteredValue",new JSONObject().put("formulaValue","=-ROUND(E9*F9,2)"));
+        LinkedFx.attach(fxRead,new JSONArray().put(new JSONArray()).put(oldRow));
+        ok(oldRow.getJSONObject(26).getInt("row")==9);
+        for(int n:new int[]{10,11,12})lc.getJSONObject(n).put("effectiveValue",new JSONObject().put("numberValue",n==11?0:-1999.92));
+        lc.getJSONObject(23).put("effectiveValue",new JSONObject().put("stringValue","有效"));
+        String key=hkTx.getString("target");
+        JSONObject linkedPrior=new JSONObject().put("id",key).put("key",key).put("person","甲").put("title","示例 · 车票")
+            .put("row",1270).put("ccy","HKD").put("nativeAmount",2400).put("amount",1999.92).put("paid",0)
+            .put("note",note).put("bookFx",.8333).put("date",0).put("direction","应付");
+        JSONObject linkedEdit=new JSONObject(linkedPrior.toString()).put("prior",linkedPrior).put("kind","friendEdit")
+            .put("link",oldRow.getJSONObject(26)).put("bookFx",.84).put("amount",2016);
+        JSONArray patch=new JSONArray().put(linkedEdit);
+        Object omitted=linkedGrid.getJSONArray("sheets").remove(1);
+        JSONArray linkedWrites=SheetRequests.prepare(fxRead,patch);
+        JSONObject change=linkedWrites.getJSONObject(0).getJSONObject("updateCells"),location=change.getJSONObject("start");
+        ok(linkedWrites.length()==1&&location.getInt("columnIndex")==5&&location.getInt("sheetId")==21&&
+            location.getInt("rowIndex")==8&&change.toString().contains("0.84"));
+        fxSource.getJSONObject(5).put("userEnteredValue",new JSONObject().put("formulaValue","=0.8333"));
+        try{SheetRequests.prepare(fxRead,patch);throw new AssertionError("overwrote FX formula");}catch(SheetSession.Problem expected){}
+        linkedGrid.getJSONArray("sheets").put(omitted);
         fxSource.getJSONObject(3).getJSONObject("effectiveValue").put("stringValue","USD");
         try{SheetRequests.prepare(fxRead,hkOps);throw new AssertionError("source changed");}catch(SheetSession.Problem expected){}
         System.out.println("PASS: linked foreign originals, rate verification, mismatch protection, unchanged source row");
+        // Reprice a literal claim without touching its principal, formulas or source ID.
+        JSONObject direct=new JSONObject(page.toString());
+        JSONArray values=direct.getJSONArray("data").getJSONObject(0).getJSONArray("rowData").getJSONObject(0).getJSONArray("values");
+        JSONObject old=new JSONObject().put("id","LOC-example").put("key","收｜甲｜火车票").put("person","甲").put("title","火车票")
+            .put("direction","应收").put("amount",400).put("nativeAmount",10000).put("ccy","JPY")
+            .put("bookFx",.04).put("date",0).put("note","期初往来").put("paid",0).put("row",1270);
+        for(int i:new int[]{0,1,6,8,9,16,17,23,24}){
+            Object v=i==0?"甲":i==1?"火车票":i==6?"应收":i==8?10000:i==9?.04:i==16?"期初往来":i==17?"LOC-example":i==23?"有效":old.getString("key");
+            values.getJSONObject(i).put(i<18?"userEnteredValue":"effectiveValue",
+                new JSONObject().put(v instanceof Number?"numberValue":"stringValue",v));
+        }
+        for(int i:new int[]{10,11,12})values.getJSONObject(i).put("effectiveValue",new JSONObject().put("numberValue",i==11?0:400));
+        JSONObject literal=new JSONObject().put("sheets",new JSONArray().put(direct));
+        JSONArray changes=new JSONArray().put(new JSONObject(old.toString()).put("prior",old).put("kind","friendEdit")
+            .put("bookFx",.041).put("amount",410));
+        JSONArray output=SheetRequests.prepare(x->literal,changes);
+        ok(output.length()==1);
+        JSONObject update=output.getJSONObject(0).getJSONObject("updateCells");
+        ok(update.getJSONObject("start").getInt("columnIndex")==9&&update.getJSONArray("rows").getJSONObject(0)
+            .getJSONArray("values").getJSONObject(0).getJSONObject("userEnteredValue").getDouble("numberValue")==.041);
+        old.put("bookFx",.044).put("amount",440);SheetRequestsTest.refused(changes,literal);
+        old.put("bookFx",.04).put("amount",400);
+        values.getJSONObject(11).getJSONObject("effectiveValue").put("numberValue",50);SheetRequestsTest.refused(changes,literal);
+        values.getJSONObject(11).getJSONObject("effectiveValue").put("numberValue",0);
+        direct.put("protectedRanges",new JSONArray().put(new JSONObject().put("range",new JSONObject())));
+        SheetRequestsTest.refused(changes,literal);direct.remove("protectedRanges");
+        values.getJSONObject(9).put("note","手工备注");SheetRequestsTest.refused(changes,literal);
+        values.getJSONObject(9).remove("note");
+        values.getJSONObject(9).put("userEnteredValue",new JSONObject().put("formulaValue","=0.04"));SheetRequestsTest.refused(changes,literal);
+        System.out.println("PASS: selective rate writes, linkage, locked principal, stale quotes, formula, settlement and protection guards");
         fCells.getJSONObject(11).getJSONObject("userEnteredValue").put("formulaValue","=1");
         SheetRequestsTest.refused(existing,fxGrid);
         System.out.println("PASS: locked FX, original yen, guarded settlement formulas and unsupported template rejection");

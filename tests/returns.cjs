@@ -22,6 +22,7 @@ const basis={interest:[{name:'证券现金',date:prior,amount:2},{name:'余额�
  costs:[{c:'000222.SZ',q:10,amount:88}],
  origins:[{c:'WMSAMP',start:'2025-01-01',q:100,principal:90,at:prior,nav:1.01,value:101,gain:11,paid:today,payout:1,estimated:true}]};
 const raw={deposits:[],products:[],basis};
+series.data.series.fxUSD=[[prior,7],[today,6.95]];
 const plan=W.fromSheet(series.data,raw,today);
 assert.equal(plan.added.length,1);
 assert.equal(W.fromSheet(plan.data,raw,today).added.length,0);
@@ -31,6 +32,11 @@ const live=L.replay(plan.data);
 assert.equal(I.snapshot(plan.data,prior,live).groups[0].total,-3);
 assert.equal(I.snapshot(plan.data,prior,live).groups[3].total,0);
 const check=I.snapshot(plan.data,today,live);
+const more=R.merge(plan.data,'wmWMSAMP|2026-03-06|1\nwmWMSAMP|2026-03-09|1.01',ms);
+for(const day of ['2026-03-07','2026-03-08',prior]){
+  assert.equal(I.snapshot(more.data,day,live).groups[3].rows.length,0);
+}
+assert.deepEqual(I.snapshot(more.data,today,live).groups[3].rows.filter(x=>x.statement).map(x=>x.change),[1]);
 assert.deepEqual(check.groups.map(g=>g.total),[10,0,0,7.1,-5]);
 assert.equal(check.total,12.1);
 assert.equal(check.base,2500);
@@ -40,7 +46,8 @@ live.history.push({date:today,type:'利息',account:'余额宝可用',amount:.15
 assert.equal(I.snapshot(plan.data,today,live).total,12.1);
 const withFx={...plan.data,quoteAt:{USD:today+' 11:00:00'},priceFX:{USD:6.93},
  valuationDays:[{day:today,rows:[{id:'f:USD:spot',at:today+' 09:00:00',now:6.94,cny:-3,ccy:'USD'}]}]};
-assert.equal(I.snapshot(withFx,today,live).groups[4].total,-7);
+assert.equal(I.snapshot(withFx,today,live).groups[4].total,-5); // legacy bids have no effect
+assert.equal(I.snapshot({...withFx,series:{}},today,live).groups[4].rows.length,0);
 assert.equal(R.annual(5,1000,10),18.25);
 assert.equal(R.annual(5,0,10),null);
 assert.equal(R.allocation(live).total,1207);

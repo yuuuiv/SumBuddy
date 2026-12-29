@@ -27,7 +27,7 @@ const LocalUI=(()=>{
      case 'friend':form={dir:'收',ccy:'CNY'};break;
      case 'fx':{
        if(!B.activeCurrencies(db).includes(id))throw Error('请选择外币');
-       form={ccy:id,fx:(db.priceFX||db.rates)[id],cash:(db.priceCash||db.rates)[id],date:L.day()}; break;
+       form={ccy:id,fx:Market.activeFX(db,{ccy:id}),date:L.day()}; break;
      }
      case 'receipt':{
        const prior=m.orders.find(o=>o.id===id.id),choices=B.wallets(db);
@@ -79,9 +79,9 @@ const LocalUI=(()=>{
    return '<div class="card">'+html+'</div>'+note(invest?'用于补登记已有持仓。市值计入净资产，不从付款账户扣款。避免再次计入已有账户余额。':'余额按原币填写。信用账户输入正数表示尚未偿还，金额会从净资产中扣除。');
  }
  function exchange(){
-   const c=form.ccy,hasNotes=m.accounts.some(a=>a.ccy===c&&m.noteAccounts?.includes(a.n));
+   const c=form.ccy;
    return `<div class="card"><h2>${ccyNames[c]} · ${esc(c)}</h2><p class="hint">按每 1 单位外币折合人民币填写。若原牌价按 100 单位标示，先除以 100。</p>
-   ${amountBox('现汇折算率','fx')}${hasNotes?amountBox('现钞折算率','cash'):''}
+   ${amountBox('中行现汇卖出价 · 每 1 单位','fx')}
    ${input('汇率日期','date',`type="date" max="${L.day()}" min="${esc(B.lastRateDate(db,c))}"`)}</div>`+
    note('此币种的资产按新汇率折算。历史流水保留记账时汇率。');
  }
@@ -171,10 +171,9 @@ const LocalUI=(()=>{
        extra+=slot(esc(Market.provider(t)),esc(t.c))+slot('份额 × 单价',localUnits(t.q)+' × '+localUnits(t.p))+slot('初始估值日',t.d);
      }
    }else if(kind==='fx'){
-     const {ccy,fx,date}=form,notes=$('#ob-cash')?form.cash:fx;
-     proposed=B.updateRate(db,ccy,fx,notes,date);
-     extra=slot('币种与日期',ccy+' · '+date)+slot('现汇',localUnits((db.priceFX||db.rates)[ccy])+' → '+localUnits(fx));
-     if($('#ob-cash'))extra+=slot('现钞',localUnits((db.priceCash||db.rates)[ccy])+' → '+localUnits(notes||fx));
+     const {ccy,fx,date}=form;
+     proposed=B.updateRate(db,ccy,fx,fx,date);
+     extra=slot('币种与日期',ccy+' · '+date)+slot('现汇卖出',localUnits(Market.activeFX(db,{ccy}))+' → '+localUnits(fx));
    }else if(kind==='friend'){
      proposed=B.addFriend(db,form,App.id());
      const f=proposed.friends[proposed.friends.length-1];
@@ -247,7 +246,7 @@ const LocalUI=(()=>{
      ((db.securities||[]).some(t=>t.wm&&!db.manualMarks?.[t.g])||db.positions?.some(p=>/^工银理财/.test(p.product))?btn('pic',ic('img')+'从持仓截图核对净值','soft full mt'):'')+
      title('汇率','<small>每 1 单位折合人民币</small>')+
      (currency.length?list(currency.map(c=>action('local-fx',ccyNames[c]+' · '+c,
-       '估值 · 现汇买入 '+localUnits((db.priceFX||db.rates)[c])+' 元'+Pricing.fxLine(c),c)).join('')):empty('添加外币账户或持仓后，可在这里调整汇率'));
+       '统一折算 '+localUnits(Market.activeFX(db,{ccy:c}))+' 元'+Pricing.fxLine(c),c)).join('')):empty('添加外币账户或持仓后，可在这里调整汇率'));
  }
  function actLocal(a,id){
    if(a.startsWith('local-')){begin(a.slice(6),id);return true}

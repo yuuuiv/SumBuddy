@@ -46,6 +46,7 @@ final class WealthSheet {
         JSONArray out=new JSONArray();
         if(capital==null||fx==null||!"记录时间".equals(text(capital,0,0))||!"净资产".equals(text(capital,0,2)))return out;
         String[] headers={"USD 汇率","HKD 汇率","JPY 汇率","","美元净额","港元净额","日元净额","","中行牌价时间","","KRW 现钞汇率","韩元净额"};
+        if("KRW 汇率".equals(text(fx,0,10)))headers[10]="KRW 汇率";
         for(int j=0;j<headers.length;j++)if(!headers[j].isEmpty()&&!headers[j].equals(text(fx,0,j)))return out;
         for(int i=1;i<fx.length();i++){
             double date=number(fx,i,8);

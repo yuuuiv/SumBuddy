@@ -3,16 +3,28 @@ const Pricing=(()=>{
  const interval=15*60000,retry=2*60000;
  let pendingFx=null;
  let past=null,historyNote='',retryAt=0;
+ function historySpec(onlyFx){
+   const {symbols,disclosures,currencies}=Market.request(db);
+   const keys=[...(onlyFx?[]:symbols.split(',').filter(Boolean)),...currencies.map(c=>'fx'+c)];
+   // Each disclosure page may list several share classes. Request the archive
+   // for the specific classes in this book, independently of live quotes.
+   const pages=onlyFx?'':disclosures;
+   return {symbols:keys.join(','),pages,id:keys.join(',')+'|'+pages,
+     expected:keys.length+(pages?pages.split(',').length:0)};
+ }
  function historyRequest(manual=false){
-   if(page!=='valuation'||!safe()||!enabled()||!App.priceHistory||past||!manual&&db.autoPrices===false)return;
-   const {symbols}=Market.request(db),now=Date.now();
-   if(!symbols)return;
-   if(!manual&&(now<retryAt||db.seriesStamp===L.day()&&db.seriesSymbols===symbols))return;
-   retryAt=now+retry;
-   const task={symbols,asof:db.asof};
+   const onlyFx=page!=='valuation';
+   if(!safe()||!enabled()||!App.priceHistory||past||!manual&&db.autoPrices===false)return;
+   const task=historySpec(onlyFx),now=Date.now(),day=L.day(),at=Market.fmt(now);
+   if(!task.expected)return;
+   const end=at.slice(11,13)>='23'?day:L.day(-1);
+   const missing=Market.request(db).currencies.some(c=>!db.series?.['fx'+c]?.some(x=>x[0]===end));
+   const due=now-(db.historyChecked||0)>=interval;
+   if(!manual&&(now<(onlyFx?fxRetryAt:retryAt)||onlyFx&&!missing||!missing&&!due&&db.seriesStamp===day&&db.seriesSymbols===task.id))return;
+   if(onlyFx)fxRetryAt=now+retry;else retryAt=now+retry;
    try{
-     past=task;
-     if(!App.priceHistory(symbols))throw Error();
+     past={...task,onlyFx,asof:db.asof};
+     if(!App.priceHistory(task.symbols,task.pages))throw Error();
      historyNote='正在补历史行情';
    }catch(_){past=null;historyNote='历史行情暂不可用'}
    const n=$('#pastStatus');if(n)n.textContent=historyNote;
@@ -21,17 +33,19 @@ const Pricing=(()=>{
    const task=past;
    if(task?.raw==null||active||waiting||!safe())return;
    past=null;
-   if(!enabled()||task.asof!==db.asof||Market.request(db).symbols!==task.symbols)return;
+   if(!enabled()||task.asof!==db.asof||historySpec(task.onlyFx).id!==task.id){retryAt=0;return}
    try{
-     const {data,count}=Returns.merge(db,task.raw),expected=task.symbols.split(',').length;
-     if(count)persist({...data,seriesStamp:count===expected?L.day():null,seriesSymbols:task.symbols});
-     historyNote=count?'已补 '+count+' / '+expected+' 项行情':'未取到历史行情';
+     const {data,count}=Returns.merge(db,task.raw),expected=task.expected;
+     if(count)persist(task.onlyFx?data:{...data,seriesStamp:count===expected?L.day():null,seriesSymbols:task.id,historyChecked:Date.now()});
+     historyNote=task.onlyFx?'':count?'已取 '+count+' / '+expected+' 项 · 再查':'未取到历史行情 · 重试';
    }catch(_){historyNote='未能保存历史行情'}
+   if(task.onlyFx&&page==='valuation')retryAt=0;
    updateView();
  }
  let until=0,active=null,waiting=null,report=null,message='',basis=null;
  const enabled=()=>!!db&&!db.demo&&SheetUI.enabled()&&typeof App.quotes==='function';
  const hasData=()=>{const q=Market.request(db);return !!(q.symbols||q.disclosures||q.currencies.length)};
+ let fxRetryAt=0;
  const safe=()=>!document.hidden&&['home','quotes','assets','portfolio','valuation','worth'].includes(page)&&!working;
  function updateView(){
   if(page==='home'||page==='friends'){
@@ -44,7 +58,7 @@ const Pricing=(()=>{
  }
  function reset(){
   if(active)active.ignored=true;
-  past=null;historyNote='';retryAt=0;
+  past=null;historyNote='';retryAt=fxRetryAt=0;
   waiting=null;pendingFx=null;basis=null;until=0;report=null;message='';
  }
  function check(manual=false){
@@ -80,13 +94,16 @@ const Pricing=(()=>{
   if(basis!==id){basis=id;until=0;report=null;message=''}
   if(!hasData()){if(manual)toast('请先登记持仓代码或外币');return}
   const age=now-db.marketChecked;
+  const needsSell=req.currencies.some(c=>!Market.selling(db,c)||db.priceFX?.[c]!==db.sellQuotes[c].rate);
+  if(!active&&!waiting&&page==='valuation')historyRequest();
   const missingClose=db.securities?.some(t=>t.q&&!db.manualMarks?.[t.g]&&/^(sh|sz|us)/.test(Market.key(t))&&t.last?.feed&&!t.last.close);
-  if(!manual&&(now<until&&until-now<=interval||!changed&&!missingClose&&!until&&age>=0&&age<interval))return;
+  if(!manual&&(now<until&&until-now<=interval||!changed&&!needsSell&&!missingClose&&!until&&age>=0&&age<interval))return;
   if(manual&&until-now>interval-5000&&until-now<=interval)return toast('刚刚查询过，请稍后再试');
   const task={snapshot:db,started:now,bank:!!req.currencies.length};
   active=task;until=now+interval;message='';
   try{
    if(!App.quotes(req.symbols,req.disclosures,!!req.currencies.length))throw Error();
+   if(page!=='valuation'&&req.currencies.length)historyRequest();
    if(page==='quotes'||page==='assets')updateView();
   }catch(e){active=null;until=now+retry;message='暂时无法联网，已保留原估值';updateView()}
  }
@@ -148,7 +165,7 @@ const Pricing=(()=>{
    <div class="spread"><b>前台自动更新</b>${btn('autoPrice',on?'已开启 · 关闭':'已关闭 · 开启')}</div>
    <p class="hint">前台每 15 分钟检查，失败时保留原值。</p>
    ${hasData()?'':'<p class="hint">登记持仓代码和份额，或添加外币账户后即可查询。</p>'}
-   <details class="how"><summary>行情来源与隐私</summary>腾讯行情提供股票报价和基金单位净值。银行理财取中银、工银官方披露。资产估值用中行买入价，记账用现汇卖出价。行情可能延迟，交易时段会变化。查询只使用公开代码和披露编号，不发送名称、金额、份额、流水或 Google 凭据。买卖、分红和拆股后请核对份额。</details>
+   <details class="how"><summary>行情来源与隐私</summary>腾讯行情提供股票报价和基金单位净值。银行理财取中银、工银官方披露。资产估值和新记账默认使用中国银行现汇卖出价。汇率历史取汇率吧记录的中行北京时间 23:00 采样。行情可能延迟，交易时段会变化。查询只使用公开代码和披露编号，不发送名称、金额、份额、流水或 Google 凭据。买卖、分红和拆股后请核对份额。</details>
   </div>`;
  }
  function state(k){
@@ -156,12 +173,13 @@ const Pricing=(()=>{
   return value&&value!=='暂无更新'?' · '+esc(value)+'，沿用原值':'';
  }
  function line(t){
-  const v=Market.latest(t),from=v.feed?Market.provider(t):t.last?'本机核对':'初始估值';
+   const v=Market.latest(t),from=v.archive&&!t.wm?'天天基金净值':v.feed?Market.provider(t):t.last?'本机核对':'初始估值';
   return '<br>'+esc(from)+' · '+esc(v.at.slice(0,16))+state(t.g+':'+Market.key(t));
  }
  function fxLine(c){
-  const at=db.quoteAt?.[c];
-  return (at?'<br>中国银行 · '+esc(String(at).slice(0,16))+' · 钞买 '+localUnits(db.priceCash?.[c])+(Market.selling(db,c)?'<br>记账 · 现汇卖出 '+localUnits(db.sellQuotes[c].rate):''):'<br>本机记录 · '+esc(LocalBook.lastRateDate(db,c)))+state(c);
+  const sale=db.sellQuotes?.[c];
+  if(db.manualFX?.[c])return '<br>手动核对 · '+esc(db.manualFX[c])+state(c);
+  return (sale?'<br>中行现汇卖出价 · '+esc(sale.at):'<br>初始折算 · 待获取中行现汇卖出价')+state(c);
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(check,100)});
  if(typeof setInterval==='function')setInterval(check,60000);

@@ -132,7 +132,7 @@ const Dashboard=(()=>{
    const v=Market.latest(t),type=I.kind(t),value=Market.aum(t);
    const head='<span class="posTop"><strong class="flex wrap">'+esc(Market.name(t,p))+'</strong><b class="num wrap">'+money(value,p.ccy)+'</b></span>';
    const code='<span class="posTop"><small class="wrap">'+type+' · '+esc(t.c)+'</small>'+
-    (p.ccy!=='CNY'?'<small class="num">≈ '+money(value*(m.priceFX||m.rates)[p.ccy])+'</small>':'')+'</span>';
+    (p.ccy!=='CNY'?'<small class="num">≈ '+money(value*Market.activeFX(m,p))+'</small>':'')+'</span>';
    return btn('part',head+code+
     '<span class="posUnits">'+units(t,p.ccy)+'</span><small>'+esc(v.at)+(v.feed&&type==='美股'?' 美东':'')+
     Pricing.state(t.g+':'+Market.key(t))+'</small>','held',i);
@@ -155,12 +155,12 @@ const Dashboard=(()=>{
    if(x.statement)return '<div class="changeLine"><div class="posTop"><strong class="wrap">'+esc(PerformanceUI.itemName(x))+'</strong>'+delta(x.cny)+'</div>'+
      '<small>'+esc(x.at)+' · 银行最新收益 '+signed(x.change,x.ccy)+'</small><div class="changePrice">'+esc(x.navDate)+' 净值 '+x.now.toFixed(6)+'</div></div>';
    if(x.income)return '<div class="changeLine"><div class="posTop"><strong class="wrap">'+esc(x.income)+'</strong>'+delta(x.cny)+'</div><small>'+esc(x.at)+' · '+(x.wallet?'按记账日列示':'证券账户结息')+' · 已含在余额</small></div>';
-   if(x.range)return '<div class="changeLine"><div class="posTop"><strong class="wrap">'+esc(PerformanceUI.itemName(x))+'</strong>'+delta(x.cny)+'</div><small>'+x.count+' 日有记录'+(x.annual!=null?' · 年化 '+PerformanceUI.pct(x.annual):'')+'</small></div>';
+   if(x.range)return '<div class="changeLine"><div class="posTop"><strong class="wrap">'+esc(PerformanceUI.itemName(x))+'</strong>'+delta(x.cny)+'</div><small>'+x.count+' 日有记录'+(x.navDate?' · 净值日 '+esc(x.navDate):'')+(x.annual!=null?' · 年化 '+PerformanceUI.pct(x.annual):'')+'</small></div>';
    if(x.term)return WealthUI.termLine(x,delta(x.cny));
    const [prefix,g,mode]=x.id.split(':'),fx=prefix==='f',t=m.securities?.find(t=>I.assetId(t)===x.id);
    const p=m.positions?.[+g],type=fx?'汇率':t?I.kind(t):'市值';
-   const name=fx?x.ccy+(mode==='cash'?' 现钞':' 现汇'):t?Market.name(t,p):p?.product||'持仓';
-   const quantity=fx?(x.basis?'前日外币净额 ':'折算本金 ')+money(x.q,x.ccy):t?localUnits(x.q)+' '+I.unit(t):'手动核对';
+   const name=fx?x.ccy+' 现汇卖出':t?Market.name(t,p):p?.product||'持仓';
+   const quantity=fx?(x.approx?'估算前日净额 ':'前日外币净额 ')+money(x.q,x.ccy):t?localUnits(x.q)+' '+I.unit(t):'手动核对';
    const amounts=fx?'每 100 '+esc(x.ccy)+' 折人民币':(t&&I.unit(t)==='股'?'昨收 → 现价':t?'单位净值':'总额')+' · '+esc(x.ccy);
    const factor=fx?100:1,quote=v=>Market.unitPrice(t||{},v*factor);
    const diff=(x.now-x.old)*factor;
@@ -174,7 +174,8 @@ const Dashboard=(()=>{
     (x.traded?'<small>期初 '+localUnits(x.opening)+' 股 · 已计 '+x.traded+' 笔成交</small><br>':'')+
     (x.paid?'<small>扣除另列的银行收益 '+signed(x.paid,x.ccy)+'</small><br>':'')+
     (x.parts>1?'<small>按 '+x.parts+' 天均摊 · 每日估算</small><br>':'')+
-    '<small>'+period+esc(x.at)+(type==='美股'&&x.at.length>10?' 美东':'')+(p?' · '+esc(p.bank):'')+'</small></div>';
+    (fx&&x.approx?'<small>据 '+esc(x.source)+' 净额估算</small><br>':'')+
+    '<small>'+period+esc(x.at)+(fx?(x.sample?' · 北京时间采样':' · 北京时间暂估'):'')+(type==='美股'&&x.at.length>10?' 美东':'')+(p?' · '+esc(p.bank):'')+'</small></div>';
  }
  function pendingLine({t,at,p,reason}){
    const pos=m.positions[t.g];
@@ -188,8 +189,8 @@ const Dashboard=(()=>{
    const days=rows.filter(x=>x.term).length;
    const basis={cn:'较昨收',fund:'单位净值',us:'美东交易日 · 较昨收',wealth:days?'含 '+days+' 笔定存日息':'理财净值和定存日息',fx:'外币净额折算'}[key];
    const reason=PerformanceUI.reason(g,current);
-   const status=rows.length?(g.range?'已记录 '+g.count+' 天':key==='fx'?rows.some(x=>x.basis)?'按前日留存牌价估算':'按本机留存牌价累计':basis)+
-     (g.annual!=null?' · 年化 '+PerformanceUI.pct(g.annual):'')+(waiting?' · 部分':''):basis;
+   const status=rows.length?(g.range?'已记录 '+g.count+' 天':key==='fx'?'中行现汇卖出价':basis)+
+     (g.annual!=null?' · 年化 '+PerformanceUI.pct(g.annual):'')+(waiting||g.partial?' · 部分':''):basis;
    const breakdown=rows.length?delta(g.total):'<small>'+esc(reason)+'</small>';
    const detail=rows.map(line).join('')+pending.map(pendingLine).join('');
    const equity=['cn','us'].includes(key);

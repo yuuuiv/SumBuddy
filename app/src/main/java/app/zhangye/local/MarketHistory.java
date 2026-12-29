@@ -7,11 +7,33 @@ import org.json.*;
 
 /** A bounded series per public symbol. No holdings, cash, account or date sent. */
 final class MarketHistory {
+    private static final Pattern FX=Pattern.compile("fx(?:USD|HKD|JPY|KRW)");
+    private static final Pattern DAY=Pattern.compile("<tr><td>(20\\d\\d-\\d\\d-\\d\\d)</td><td>23:00:00</td><td>([0-9.]{1,15})</td></tr>");
+    // This is a Beijing 23:00 sample of the bank's spot sell column, not
+    // the bank's closing price. Never substitute another hour or a cash rate.
+    static String dailySell(String key,String html){
+        if(!FX.matcher(key).matches())return "";
+        String c=key.substring(2),name=c.equals("USD")?"美元":c.equals("JPY")?"日元":c.equals("HKD")?"港币":"韩元";
+        if(!html.contains("<title>中国银行"+name+"外汇牌价")||!html.contains("（"+c+"）"))return "";
+        int start=html.indexOf("<table>"),end=html.indexOf("</table>",start);
+        if(start<0||end<=start||end-start>12000)return "";
+        String table=html.substring(start,end).replaceAll("<!-- -->|\\s+","");
+        if(!table.startsWith("<table><caption>现汇卖出价当日最后采样价（北京时间，由新到旧）</caption>"
+          +"<thead><tr><thscope=\"col\">日期</th><thscope=\"col\">最后采样时间</th><thscope=\"col\">现汇卖出价</th></tr></thead><tbody>"))return "";
+        Matcher m=DAY.matcher(table);
+        StringBuilder out=new StringBuilder();
+        Set<String> dates=new HashSet<>();
+        while(m.find()){
+            if(!dates.add(m.group(1))||dates.size()>31||!Quotes.price(m.group(2)))return "";
+            out.append(key).append('|').append(m.group(1)).append('|').append(m.group(2)).append('\n');
+        }
+        return out.toString();
+    }
     static String fetch(String symbols) throws Exception {
         if(symbols==null||symbols.length()>1500)return "";
         Set<String> keys=new LinkedHashSet<>();
         for(String code:symbols.split(",")){
-            if(!Quotes.SYMBOL.matcher(code).matches()||!keys.add(code)||keys.size()>64)return "";
+            if(!(Quotes.SYMBOL.matcher(code).matches()||FX.matcher(code).matches())||!keys.add(code)||keys.size()>68)return "";
         }
         if(keys.isEmpty())return "";
         List<String> us=new ArrayList<>();
@@ -25,6 +47,9 @@ final class MarketHistory {
         List<Callable<String>> tasks=new ArrayList<>();
         for(String k:keys)tasks.add(()->{
             String code=k.substring(2);
+            if(FX.matcher(k).matches()){
+                return dailySell(k,Quotes.get("https://www.huilv8.com/waihuipaijia/boc/"+code.toLowerCase(Locale.ROOT),"UTF-8"));
+            }
             if(k.startsWith("jj")){
                 String url="https://api.fund.eastmoney.com/f10/lsjz?fundCode="+code+"&pageSize=20&pageIndex=";
                 StringBuilder series=new StringBuilder();

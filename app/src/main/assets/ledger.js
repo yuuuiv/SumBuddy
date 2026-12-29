@@ -43,7 +43,7 @@ const Ledger = (() => {
      for(const k of ['fxMode','fxAt','sellFx','feePct','feeCount'])if(input[k]!=null)fields[k]=input[k];
      return fields;
    }
-   const mode=input.fxMode||'book';
+   const mode=input.fxMode||'live';
    if(mode==='four'){
      requireThat(c==='JPY','4 汇只适用于日元');return {fxMode:mode,bookFx:.04};
    }
@@ -52,8 +52,11 @@ const Ledger = (() => {
      return {fxMode:mode,bookFx:exchange(d,c,input.fx)};
    }
    requireThat(mode==='book'||mode==='live','请选择汇率');
-   const q=input.fxCurrency===c&&input.fxAt&&input.fx?{rate:input.fx,at:input.fxAt}:
-     mode==='book'&&!input.fxStatus?quotes().selling(d,c):null;
+   const date=input.date||day();
+   const pick=quotes().sample(d,c,date);
+   const q=date<day()?pick:input.fxCurrency===c&&input.fxAt?.slice(0,10)===date&&input.fx?{rate:input.fx,at:input.fxAt}:
+     (!input.fxMode||mode==='book')&&!input.fxStatus?(pick||quotes().selling(d,c)):null;
+   requireThat(q||date>=day(),'缺少当天中行现汇卖出价，请补历史行情或核对后手填');
    requireThat(q,'请获取实时现汇卖出价，或选择其他汇率');
    const base=exchange(d,c,q.rate);
    const fee=mode==='book'?feeTerms(input):{};

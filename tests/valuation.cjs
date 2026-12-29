@@ -18,6 +18,8 @@ const snap=JSON.stringify(d),plan=W.fromSheet(d,raw,day);
 assert.equal(plan.added.length,2);
 assert.equal(JSON.stringify(d),snap);
 const book=plan.data;
+book.series={fxUSD:[[prev,7],[day,7.1],[later,7.1],['2026-01-08',7.1]]};
+book.returnBasis={costs:[],interest:[],wallet:[],closes:[{day:prev,at:prev,net:3000,USD:[6.95,210]}]};
 assert.equal(W.fromSheet(book,raw,day).added.length,0);
 assert.equal(L.replay(book).positions[0].value,100);
 assert.deepEqual(book.accounts,d.accounts);
@@ -53,16 +55,16 @@ function refresh(before,lines,time){
  return L.validate(I.track(L.replay(before),{...before,...r.patch},ms));
 }
 const ticks=['sh600111|11|10.2|'+day+' 15:10:00','usXYZ|11|10.5|'+day+' 09:30:00',
- 'jj000123|1.01|0|'+day,'ic'+c+'|1.01|0|'+day,'USD|710|710|'+day+' 22:36:00'].join('\n');
+ 'jj000123|1.01|0|'+day,'ic'+c+'|1.01|0|'+day,'USD|707|705|'+day+' 22:36:00|710'].join('\n');
 const result=refresh(book,ticks,day+'T23:00:00');
 const s=I.snapshot(result,day);
-assert.deepEqual(s.groups.map(g=>g.total),[8,1,3.5,7.07,21.2]);
-assert.equal(s.total,40.77);
+assert.deepEqual(s.groups.map(g=>g.total),[8,1,3.55,7.17,21]);
+assert.equal(s.total,40.72);
 assert.equal(s.total,L.round(s.rows.reduce((sum,x)=>sum+x.cny,0)));
 const stale=L.copy(result);
 delete stale.securities[2].last.close;
 delete stale.valuationDays[0].rows.find(x=>x.id===I.assetId(stale.securities[2])).close;
-assert.equal(I.snapshot(stale,day).total,32.77);
+assert.equal(I.snapshot(stale,day).total,32.72);
 assert.equal(I.snapshot(stale,day).groups[0].missing.length,1);
 const morning=refresh(result,'usXYZ|12|10.5|'+day+' 16:00:00',later+'T07:00:00');
 assert.equal(I.snapshot(morning,later).total,.07);
@@ -71,8 +73,8 @@ const evening=refresh(morning,'usXYZ|13|12|'+later+' 09:30:00',later+'T23:30:00'
 assert.equal(I.snapshot(evening,later).groups[2].rows[0].change,1);
 assert.equal(I.snapshot(evening,day).groups[2].rows[0].change,1.5);
 const gap=refresh(book,'ic'+c+'|1.02|0|'+later+'\njj000123|1.02|0|'+later,later+'T20:00:00');
-assert.equal(I.snapshot(gap,day).groups[3].total,7.07);
-assert.equal(I.snapshot(gap,later).groups[3].total,7.07);
+assert.equal(I.snapshot(gap,day).groups[3].total,7.17);
+assert.equal(I.snapshot(gap,later).groups[3].total,7.17);
 assert.equal(I.snapshot(gap,day).groups[3].rows[0].parts,2);
 assert.equal(I.snapshot(gap,later).groups[1].pending.length,1);
 assert.equal(I.snapshot(gap,'2026-01-08').total,.07);

@@ -34,6 +34,9 @@ final class WealthSheetTest {
         bank.getJSONArray("values").getJSONObject(0).put("note","申购日 2025-01-01，本金 USD 100.00。银行持仓详情　份额 100.00，净值日 2026-01-05，单位净值 1.030000，参考市值 USD 103.00，持仓收益 USD 3.00，收益日 2026-01-06，最新收益 USD 0.10。");
         JSONObject raw=new JSONObject().put("sheets",new JSONArray()
             .put(tab("持仓明细",block(1,row("不应返回"),item,bank))).put(tab("账户余额",dates,names))
+            .put(tab("收盘跟踪",block(1,row("记录时间","阶段","净资产"),row(46028,"收盘",500)),
+                block(16,row("USD 汇率","HKD 汇率","JPY 汇率","","美元净额","港元净额","日元净额","","中行牌价时间","","KRW 汇率","韩元净额"),
+                    row(7,.9,.05,"","原备注",30,20,"",46027.9,"",.005,1000))))
             .put(tab("收支流水",block(0,row("日期","账户","原币金额","类型"),
               row(46027,"余额宝测试",.05,"利息"),row(46027,"余额宝测试",20,"转账"),row(46027,"不应返回",5,"利息")))));
         JSONObject parsed=WealthSheet.read((path,body)->{
@@ -44,6 +47,10 @@ final class WealthSheetTest {
         });
         ok(!parsed.toString().contains("不应返回"));
         JSONObject basis=parsed.getJSONObject("basis");
+        JSONObject fixing=basis.getJSONArray("fixings").getJSONObject(0);
+        ok(fixing.getJSONArray("KRW").getInt(1)==1000&&!fixing.has("USD"));
+        JSONObject legacy=new JSONObject(raw.toString().replace("KRW 汇率","KRW 现钞汇率"));
+        ok(WealthSheet.extract(legacy).getJSONObject("basis").getJSONArray("fixings").length()==1);
         ok(basis.getJSONArray("interest").length()==1&&basis.getJSONArray("wallet").length()==1);
         ok(basis.getJSONArray("origins").getJSONObject(0).getDouble("payout")==.10);
         JSONArray dep=parsed.getJSONArray("deposits"),funds=parsed.getJSONArray("products");

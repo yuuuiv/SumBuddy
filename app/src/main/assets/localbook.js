@@ -77,9 +77,10 @@ const LocalBook=(()=>{
  function updateRate(db,ccy,spot,notes,date){
    check(activeCurrencies(db).includes(ccy),'请选择账本中的外币');
    check(M.validDate(date)&&date<=L.day()&&date>=lastRateDate(db,ccy),'汇率日期不能早于上次或晚于今天');
-   const d=L.copy(db),one=rate(spot),cash=rate(notes||spot);
+   const d=L.copy(db),one=rate(spot);
    d.priceFX={...d.rates,...d.priceFX,[ccy]:one};
-   d.priceCash={...d.rates,...d.priceCash,[ccy]:cash};
+   d.priceCash={...d.rates,...d.priceCash,[ccy]:one};
+   d.manualFX={...d.manualFX,[ccy]:date};
    d.rateDates={...d.rateDates,[ccy]:date};
    if(d.quoteAt){delete d.quoteAt[ccy]}
    return L.validate(d);

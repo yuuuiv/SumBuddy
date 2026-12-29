@@ -55,7 +55,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService prices=Executors.newSingleThreadExecutor();
     private final java.util.concurrent.atomic.AtomicBoolean querying=new java.util.concurrent.atomic.AtomicBoolean();
     private WebView web;
-    private Disclosures disclosures;
+    private Disclosures disclosures,historyDisclosures;
     private String normalFeed, disclosureFeed;
     private void deliverPrices(){
         if(normalFeed==null||disclosureFeed==null)return;
@@ -118,7 +118,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();active=true;consume();if(ready)event("foreground","");}
     @Override protected void onStop(){
-        super.onStop();active=false;stopPair();if(disclosures!=null)disclosures.finish();
+        super.onStop();active=false;stopPair();if(disclosures!=null)disclosures.finish();if(historyDisclosures!=null)historyDisclosures.finish();
         if(reader!=null&&!recognizing){reader.close();reader=null;}
         if(cacheSize()>3*1024*1024L)clearTransient(false);
     }
@@ -137,7 +137,7 @@ public final class MainActivity extends Activity {
     }
     private SheetsBridge sheets;
     @Override protected void onDestroy(){
-        prices.shutdownNow();if(disclosures!=null)disclosures.finish();
+        prices.shutdownNow();if(disclosures!=null)disclosures.finish();if(historyDisclosures!=null)historyDisclosures.finish();
         if(sheets!=null){sheets.close();web.removeJavascriptInterface("SheetPort");}
         stopPair();bg.shutdownNow();if(reader!=null)reader.close();web.removeJavascriptInterface("App");web.destroy();super.onDestroy();
     }
@@ -355,14 +355,21 @@ public final class MainActivity extends Activity {
             return true;
         }
         private final java.util.concurrent.atomic.AtomicBoolean loadingHistory=new java.util.concurrent.atomic.AtomicBoolean();
-        @JavascriptInterface public boolean priceHistory(String symbols) {
+        @JavascriptInterface public boolean priceHistory(String symbols,String pages) {
             if(!sheets.enabled()||!loadingHistory.compareAndSet(false,true))return false;
             prices.execute(()->{
                 String result="";
                 try{result=MarketHistory.fetch(symbols);}catch(Exception ignored){}
-                finally{loadingHistory.set(false);}
                 final String data=result;
-                if(!prices.isShutdown())runOnUiThread(()->{if(!isDestroyed())event("priceHistory",data);});
+                if(!prices.isShutdown())runOnUiThread(()->{
+                    if(isDestroyed()||prices.isShutdown())return;
+                    historyDisclosures=new Disclosures(MainActivity.this,pages,history->{
+                        loadingHistory.set(false);
+                        historyDisclosures=null;
+                        if(!isDestroyed()&&!prices.isShutdown())event("priceHistory",data+history);
+                    },true);
+                    if(active)historyDisclosures.next();else historyDisclosures.finish();
+                });
             });
             return true;
         }

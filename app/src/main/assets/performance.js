@@ -2,7 +2,7 @@
 const PerformanceUI=(()=>{
  const R=Returns,I=Insights,labels=['全账本','A 股','基金','美股','理财','汇率变动'];
  const presets=['当日','本周','本月','今年','近一年','自定义'];
- const tabs=['日收益','月收益','年收益','阶段收益'];
+ const tabs=['日变动','月变动','年变动','区间变动'];
  const pct=v=>v==null?'—':(v>0?'+':'')+v.toFixed(2)+'%';
  const short=d=>d.slice(5).replace('-','/');
  const tint=v=>v>0?'gain':v<0?'loss':'flat';
@@ -30,12 +30,17 @@ const PerformanceUI=(()=>{
    const first=items[0],amount=L.round(items.reduce((sum,x)=>sum+x.total,0));
    const rows=items.flatMap(x=>x.rows);
    const missing=x=>x.missing.length||x.pending.length;
-   const incomplete=items.some(x=>scope?missing(x):x.groups.some(missing));
+   const incomplete=scope?parts.some(x=>{
+     const g=x.groups[scope-1];
+     // A blank trading day can be a market holiday. Bank disclosures and
+     // currency samples explicitly tell us which values are unavailable.
+     return (g.rows.length||scope>=4)&&missing(g);
+   }):items.some(x=>x.groups.some(missing));
    const partial=incomplete||!scope&&items.length<n||R.span(start,first.day||start)>6||R.span(items.at(-1).day||end,end)>6;
    const base=scope?first.base:parts[0].base;
    const annual=(!scope&&items.length!==n||scope&&partial||rows.some(x=>x.traded||scope&&x.wallet))?
      null:R.annual(amount,base,n);
-   return {amount,annual,base,partial,count:items.length,estimate:rows.some(x=>x.backcast||x.term||x.parts>1||x.approx||x.basis)};
+   return {amount,annual,base,partial,count:items.length,estimate:rows.some(x=>x.backcast||x.term||x.parts>1||x.approx||x.basis&&!x.sample)};
  }
  function contribution(start,end){
    const parts=days(start,end),len=parts.length;
@@ -46,18 +51,19 @@ const PerformanceUI=(()=>{
        if(!map.has(x.id))map.set(x.id,{id:x.id,base:x.base,range:true,cny:0,count:0});
        const row=map.get(x.id);
        row.cny=L.round(row.cny+x.cny);row.count++;
+       if(g.key==='wealth'&&x.id.startsWith('p:'))row.navDate=x.navDate||x.at;
        if(x.traded)row.base=null;
-       row.annual=R.annual(row.cny,row.base,len);
+       row.annual=i>=3&&row.count<len?null:R.annual(row.cny,row.base,len);
      }
      const rows=[...map.values()].sort((a,b)=>Math.abs(b.cny)-Math.abs(a.cny));
      return {key:g.key,label:g.label,rows,missing:[],pending:[],range:true,focus:!!state.scope,
-       count:result?.count||0,annual:result?.annual,total:result?.amount||0};
+       partial:result?.partial,count:result?.count||0,annual:result?.annual,total:result?.amount||0};
    });
    return state.scope?[groups[state.scope-1]]:groups;
  }
  function itemName(x){
    const [k,g,mode]=x.id.split(':');
-   if(k==='f')return g+(mode==='cash'?' 现钞':' 现汇');
+   if(k==='f')return g+' 现汇卖出';
    if(k==='div')return g+' 股息';
    if(k==='d'||k==='i')return x.id.slice(2);
    const t=m.securities?.find(t=>I.assetId(t)===x.id),p=m.positions?.[g];
@@ -72,10 +78,11 @@ const PerformanceUI=(()=>{
      if(current&&(at.slice(0,10)<state.end||at.slice(11)<'09:30:00'))return us?'美东未开盘':'尚未开盘';
      return g.missing.length?'缺当日行情':'无持仓';
    }
+   if(key==='fx'&&g.missing.length)return g.missing.some(s=>s.includes('净额'))?'缺外币净额':'缺卖出价';
    if(key==='wealth'&&g.missing.some(x=>x.includes('存期')))return '待补定存';
    const limit=g.pending.map(x=>x.at).filter(Boolean).sort().pop();
    if(limit)return limit===state.end?'缺前值':'净值至 '+short(limit);
-   if(g.missing.length)return key==='fx'?'缺参考牌价':'待补资料';
+   if(g.missing.length)return '待补资料';
    return '无当日记录';
  }
  function strip(name,options,active,cls='perfTabs'){
@@ -93,8 +100,8 @@ const PerformanceUI=(()=>{
  function tile(label,start,end,compact=false,outside=false){
    const future=start>today,v=future||outside?null:aggregate(start,cap(end));
    const selected=start===state.start&&cap(end)===state.end,within=!outside&&start>=state.start&&end<=state.end;
-   const cls='pcell '+(outside?'aside':v?tint(v.amount):'')+(display(v,compact).length>6?' tight':'')+(within?' within':'')+(selected?' chosen':'');
-   const full=label+' '+start+(v?' '+signed(v.amount)+(v.annual!=null?' 年化 '+pct(v.annual):''):' 暂无数据');
+   const cls='pcell '+(v?.partial?'partial ':'')+(outside?'aside':v?tint(v.amount):'')+(display(v,compact).length>6?' narrowNumber':'')+(within?' within':'')+(selected?' chosen':'');
+   const full=label+' '+start+(v?' '+(v.partial?'已知部分 ':'')+signed(v.amount)+(v.annual!=null?' 年化 '+pct(v.annual):''):' 暂无数据');
    return '<button type="button" class="'+cls+'" aria-pressed="'+selected+'" aria-label="'+esc(full)+'" data-act="pickPeriod" data-id="'+start+'|'+end+
      '"'+(future||outside?' disabled':'')+'><span>'+esc(label)+'</span>'+(future||outside?'':'<b>'+display(v,compact)+'</b>')+'</button>';
  }
@@ -122,7 +129,7 @@ const PerformanceUI=(()=>{
      const years=new Set([y,...[db.asof,...(db.valuationDays||[]).map(x=>x.day),...Object.values(db.series||{}).map(x=>x[0]?.[0])].filter(Boolean).map(d=>+d.slice(0,4))]);
      grid='<div class="pgrid multi">'+[...years].sort((a,b)=>b-a).map(i=>tile(i+' 年',i+'-01-01',i+'-12-31')).join('')+'</div>';
    }else{
-     name='阶段收益';first=state.start;last=state.end;
+     name='区间变动';first=state.start;last=state.end;
      grid='<div class="pgrid multi">'+[7,30,90,180,365].map(n=>tile('近 '+n+' 天',L.day(1-n),today)).join('')+
        btn('perfPreset','自定义','pcell',5)+'</div>';
    }
@@ -130,10 +137,10 @@ const PerformanceUI=(()=>{
    const move=(i,label,disabled)=>'<button type="button" data-act="moveMonth" data-id="'+i+'" aria-label="'+label+'"'+(disabled?' disabled':'')+'>'+ic(i<0?'back':'next')+'</button>';
    const nav=tab<2?move(-1,'上'+(tab?'一年':'个月'),year<=2000)+'<label class="monthJump">'+name+
      '<input id="monthJump" type="month" min="2000-01" max="'+today.slice(0,7)+'" value="'+month.slice(0,7)+'" aria-label="跳转月份"></label>'+move(1,'下'+(tab?'一年':'个月'),!canNext):name;
-   return '<section class="card perfCal">'+strip('perfTab',tabs,tab)+
-     '<div class="spread calBar">'+strip('perfMode',['收益额','年化率'],+rate,'pseg')+'<div class="calNav">'+nav+'</div></div>'+
-     grid+(tab<2?'<div class="calFoot"><span>'+name+'合计</span>'+(sum?delta(sum.amount)+(sum.annual!=null?'<small>年化 '+pct(sum.annual)+'</small>':''):'—')+'</div>':'')+
-     '<div class="calKey">'+(sum?sum.count+' 天有记录 · ':'')+'— 缺数据'+(sum?.partial?' · 含部分数据':'')+(five?' · 工作日':' · 含周末')+'</div></section>';
+   return '<section class="card perfCal" aria-label="估值变化日历">'+strip('perfTab',tabs,tab)+
+     '<div class="spread calBar">'+strip('perfMode',['变动额','年化率'],+rate,'pseg')+'<div class="calNav">'+nav+'</div></div>'+
+     grid+(tab<2?'<div class="calFoot"><span>'+name+(sum?.partial?'已知小计':'合计')+'</span>'+(sum?delta(sum.amount)+(sum.annual!=null?'<small>年化 '+pct(sum.annual)+'</small>':''):'—')+'</div>':'')+
+     '<div class="calKey">'+(sum?sum.count+' 天有记录 · ':'')+'— 缺数据'+(sum?.partial?' · 圆点表示仅部分数据':'')+(five?' · 工作日':' · 含周末')+'</div></section>';
  }
  function render(section,delta){
    if(!state||today&&today!==L.day())reset();
@@ -141,30 +148,30 @@ const PerformanceUI=(()=>{
    const {start,end,scope,preset}=state,result=aggregate(start,end);
    const current=start===today;
    const dates=start===end?end:start+' 至 '+end;
-   const titleText=scope?labels[scope]+'收益':'全账本估值变动';
+   const titleText=scope===5?labels[scope]:scope?labels[scope]+'估值变动':'全账本估值变动';
    const actions=btn('allocation','持仓分析 '+ic('next'));
    const custom=preset===5?'<div class="card perfRange"><label>起始日<input type="date" id="perfFrom" value="'+start+'" max="'+today+'"></label>'+
      '<label>截止日<input type="date" id="perfTo" value="'+end+'" max="'+today+'"></label>'+btn('perfApply','查看','soft')+'</div>':'';
    const pull=WealthUI.canRead()&&(!db.returnBasis||!db.returnBasis.closes.some(b=>b.day===L.day(-1)));
-   const prompt=btn('wealthRead','从表格补齐收益依据 '+ic('next'),'soft full mt');
-   return head('估值变动',btn('quotes','估值与汇率'))+'<div class="perf" data-ledger-day="'+today+'">'+
+   const prompt=btn('wealthRead','从表格补齐估值依据 '+ic('next'),'soft full mt');
+   return head('估值变化日历',btn('quotes','估值与汇率'))+'<div class="perf" data-ledger-day="'+today+'">'+
      strip('perfPreset',presets,preset,'pPresets')+custom+
      '<section class="card folioTotal perfHero"><div class="spread"><strong>'+titleText+'</strong>'+actions+'</div>'+
      '<small>'+dates+'</small><div class="perfNum"><div class="total">'+(result?delta(result.amount):'—')+'</div>'+
      '<span class="pRate">单利年化 <b>'+pct(result?.annual)+'</b></span></div>'+
-     '<small>'+(result?(result.partial?'已知部分':'人民币合计')+(result.estimate?' · 含估算':'')+(result.annual==null?' · 年化依据不足':''):'这段时间还没有收益记录')+'</small></section>'+
+     '<small>'+(result?(result.partial?'已知部分':'人民币合计')+(result.estimate?' · 含估算':'')+(result.annual==null?' · 年化依据不足':''):'这段时间还没有估值记录')+'</small></section>'+
      (pull?prompt:'')+
      strip('perfScope',labels,scope,'pScopes')+calendar(delta)+
-     title('收益贡献',btn('portfolio','持仓明细 '+ic('next')))+
+     title('变动明细',btn('portfolio','持仓明细 '+ic('next')))+
      '<div class="list valGroups">'+contribution(start,end).map(g=>section(g,current)).join('')+'</div>'+
      '<div class="spread perfTools">'+btn('quotes',Pricing.summary()+ic('next'),'quoteStatus wrap')+
      (!db.demo&&typeof App.priceHistory==='function'&&SheetUI.enabled()?btn('pastQuotes','<span id="pastStatus">'+esc(Pricing.historyNote()||'补历史行情')+'</span>'):'')+'</div>'+
      (!pull&&WealthUI.canRead()?prompt:'')+
-     '<details class="how"><summary>收益和年化怎么算</summary>'+
+     '<details class="how"><summary>估值变化和年化怎么算</summary>'+
      '<p>全账本汇总五项。空白和横线不当作零。A 股按北京时间，美股按美东交易日。历史用未复权收盘价差乘期初股数，按已登记的买卖倒推股数。同日成交按成交价计入价差，结息单列。首次记录以前按持仓不变估算，未登记的分红和费用可能造成差额。</p>'+
      '<p>基金按净值日计入。银行理财在两次净值间按自然日均摊，未披露的日期不外推。银行给出的当日收益优先。定存从起息日算到到期前一天。余额宝按已登记发放金额计入。以上均不增加流水。</p>'+
-     '<p>有前日记录的汇率按前日外币净额乘牌价差估算，对应资产收益按期末牌价折算。否则按本机留存牌价逐次累计。没有历史牌价时外币收益用最近可用汇率估算。</p>'+
-     '<p>单利年化＝期间收益 ÷ 期初金额 × 365 ÷ 区间自然日数。全账本用前日留存净资产，分类用期初市值，A 股含可识别的券商现金。短期年化可能很大，不能预测未来收益。资料不足时显示横线。</p></details></div>';
+     '<p>汇率变动＝前日外币净额 × 中行现汇卖出价之差。历史采用汇率吧留存的北京时间 23:00 中行采样，非银行收盘价。今日采样前用最新牌价暂估。缺前日净额时按邻近记录、已登记流水和持仓估算。外币变动按该日卖出价折算。缺牌价不计入。</p>'+
+     '<p>单利年化＝期间变动额 ÷ 期初金额 × 365 ÷ 区间自然日数。全账本用前日留存净资产，分类用期初市值，A 股含可识别的券商现金。短期年化可能很大，不能预测未来收益。资料不足时显示横线。</p></details></div>';
  }
 
  const palette=['#5966bf','#28a28c','#e89a54','#9a76c6','#52a0d0','#d46a74','#91b156','#a17b61','#8093a6','#c39849'];

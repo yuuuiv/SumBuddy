@@ -17,7 +17,23 @@ final class Disclosures {
     private static final String PAGE="https://"+HOST+"/netWorthDisclosureDetails?type=02&id=";
     private static final Pattern KEY=Pattern.compile("ic[A-Z0-9]{6,20}_[0-9]{22}_Z[0-9]{13}");
     private static final Pattern RESULT=Pattern.compile("[0-9]{1,5}\\.[0-9]{1,8}\\|0\\|[0-9]{4}-[0-9]{2}-[0-9]{2}");
-    private static final String READ="(()=>{ const lines=document.body?.innerText.replace(/\\s/g,'')||''; if(!lines.includes('产品登记编码：__REG__,币种：美元'))return ''; const table=Array.from(document.querySelectorAll('table')).find(t=>Array.from(t.rows[0]?.cells||[]).slice(0,3).map(c=>c.textContent.trim()).join('|')==='份额代码|净值日期|份额净值'); if(!table)return ''; const hits=Array.from(document.querySelectorAll('tr')).slice(0,80).map(r=>Array.from(r.cells).slice(0,3).map(c=>c.textContent.trim())).filter(r=>r[0]==='__CODE__'&&/^\\d{4}-\\d\\d-\\d\\d$/.test(r[1])&&/^\\d{1,5}\\.\\d{1,8}$/.test(r[2])).sort((a,b)=>b[1].localeCompare(a[1])); if(!hits.length||hits.some(r=>r[1]===hits[0][1]&&r[2]!==hits[0][2]))return ''; return hits.slice(0,40).map(r=>r[2]+'|0|'+r[1]).join(';');})()";
+    // Only public holdings-table fields cross this isolated WebView. The
+    // registration identifies the product, the code identifies the share class.
+    private static final String READ="(()=>{const text=document.body?.innerText.replace(/\\s/g,'').replace(/，/g,',').replace(/:/g,'：')||'';"
+        +"if(!text.includes('产品登记编码：__REG__,币种：美元'))return '';"
+        +"const rows=Array.from(document.querySelectorAll('table tr')).slice(0,80)"
+        +".map(r=>Array.from(r.cells).slice(0,3).map(c=>c.textContent.trim()));"
+        +"if(!rows.some(r=>r.join('|')==='份额代码|净值日期|份额净值'))return '';"
+        +"const dated=rows.filter(r=>/^\\d{4}-\\d\\d-\\d\\d$/.test(r[1]));"
+        +"if(!dated.length)return '';"
+        +"const stamp=dated.map(r=>r[0]+'|'+r[1]).join(';');"
+        +"if(stamp===window.__sbRead)return '';window.__sbRead=stamp;"
+        +"const hits=dated.filter(r=>r[0]==='__CODE__'&&/^\\d{1,5}\\.\\d{1,8}$/.test(r[2])).sort((a,b)=>b[1].localeCompare(a[1]));"
+        +"const next=document.querySelector('button.btn-next:not([disabled])');"
+        +"return (next?'1':'0')+dated.at(-1)[1]+'~'+hits.slice(0,40).map(r=>r[2]+'|0|'+r[1]).join(';');})()";
+    private static final String NEXT="document.querySelector('button.btn-next:not([disabled])')?.click()";
+    private final boolean history;
+    private int pageCount;
     private final Activity activity;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Queue<String> pending=new ArrayDeque<>();
@@ -26,7 +42,10 @@ final class Disclosures {
     private WebView reader;
     private boolean ended;
     Disclosures(Activity a, String keys, Consumer<String> completed){
-        activity=a;onDone=completed;
+        this(a,keys,completed,false);
+    }
+    Disclosures(Activity a,String keys,Consumer<String> completed,boolean archive){
+        activity=a;onDone=completed;history=archive;
         if(keys!=null&&keys.length()<=250)for(String key:keys.split(",")){
             if(KEY.matcher(key).matches()&&!pending.contains(key)&&pending.size()<3)pending.add(key);
         }
@@ -62,7 +81,8 @@ final class Disclosures {
                 }
             });
             view.loadUrl(page);
-            handler.postDelayed(this::next,10500);
+            pageCount=0;
+            handler.postDelayed(this::next,history?30000:10500);
             handler.postDelayed(()->read(view,ref,page),900);
         }catch(RuntimeException e){finish();}
     }
@@ -74,15 +94,26 @@ final class Disclosures {
             if(ended||reader!=v)return;
             String price="";
             try{Object parsed=new JSONTokener(result).nextValue();if(parsed instanceof String)price=(String)parsed;}catch(Exception ignored){}
-            String[] points=price.split(";");
-            if(points.length<=40&&RESULT.matcher(points[0]).matches()&&page.equals(v.getUrl())){
+            if(!page.equals(v.getUrl())||!price.matches("[01]20\\d\\d-\\d\\d-\\d\\d~[0-9;.\\-\\x7c]{0,1500}")){
+                handler.postDelayed(()->read(v,ref,page),650);return;
+            }
+            String[] points=price.substring(12).split(";");
+            if(points.length>40){handler.post(this::next);return;}
+            if(!history&&RESULT.matcher(points[0]).matches()){
                 output.append(ref[0]).append('|').append(points[0]).append('\n');
-                for(String point:points)if(RESULT.matcher(point).matches()){
-                    String[] row=point.split("\\|");
-                    output.append('#').append(ref[0]).append('|').append(row[2]).append('|').append(row[0]).append('\n');
-                }
-                handler.post(this::next);
-            }else handler.postDelayed(()->read(v,ref,page),650);
+            }
+            for(String point:points)if(RESULT.matcher(point).matches()){
+                String[] row=point.split("\\|");
+                if(!history)output.append('#');
+                output.append(ref[0]).append('|').append(row[2]).append('|').append(row[0]).append('\n');
+            }
+            String oldest=price.substring(1,11);
+            String cutoff=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).minusDays(36).toString();
+            boolean more=history?oldest.compareTo(cutoff)>0:points[0].isEmpty();
+            if(more&&price.charAt(0)=='1'&&++pageCount<(history?24:3)){
+                v.evaluateJavascript(NEXT,null);
+                handler.postDelayed(()->read(v,ref,page),520);
+            }else handler.post(this::next);
         });
     }
     private void dispose(){

@@ -7,7 +7,14 @@ const Market=(()=>{
  const latest=t=>t.last||{p:t.p,at:t.d};
  // v and positions.value remain the original snapshot, including after a full sale.
  const aum=t=>t.fills||t.wm||t.last?.p&&t.last.p!==t.p?rnd(latest(t).p*t.q):t.v;
- const activeFX=(d,a)=>((d.noteAccounts||[]).includes(a.n)?d.priceCash:d.priceFX)?.[a.ccy]||d.rates[a.ccy];
+ // Old books cache both buy columns. A verified sell observation wins even
+ // before the next refresh. The original snapshot remains the accounting base.
+ function activeFX(d,a){
+   const c=a.ccy,s=d.sellQuotes?.[c];
+   if(c==='CNY')return 1;
+   if(validPrice(s?.rate)&&validAt(s.at)&&(!d.manualFX?.[c]||s.at.slice(0,10)>d.manualFX[c]))return s.rate;
+   return d.manualFX?.[c]?d.priceFX[c]:d.rates[c];
+ }
  function validPrice(x){return typeof x==='number'&&x>0&&x<=1e8&&Number.isFinite(x)}
  function validate(d){
   const sums={},seen=new Set();
@@ -39,7 +46,8 @@ const Market=(()=>{
  // Only recalculate a temporary copy. Imported amounts and trade-time rates remain intact.
  function value(m){
   validate(m);
-  const groups={},rates=m.priceFX||m.rates;
+  const groups={},rates={...m.rates};
+  for(const c of fx)if(c in rates)rates[c]=activeFX(m,{ccy:c});
   for(const t of m.securities||[]){
    const v=aum(t);
    groups[t.g]=(groups[t.g]||0)+v;
@@ -98,20 +106,18 @@ const Market=(()=>{
    let state='';
    if(!q||!q.second)state='未取到牌价';
    else if(q.at.length!==19||q.at>fmt(now+300000))state='发布时间异常';
-   else if(q.at<old||q.at===old&&(!q.sell||d.sellQuotes?.[c]?.at===q.at))state='暂无更新';
-   else if([q.p,q.second].some(x=>Math.abs(x/100/(d.priceFX||d.rates)[c]-1)>.2))state='牌价波动待核实';
+   else if(!asSell(q,now))state='缺有效现汇卖出价';
+   else if(q.at<old||q.at===old&&d.sellQuotes?.[c]?.at===q.at&&d.priceFX?.[c]===d.sellQuotes[c].rate)state='暂无更新';
+   else if(Math.abs(q.sell/100/activeFX(d,{ccy:c})-1)>.2)state='牌价波动待核实';
    else {
-    // Never derive the sell side from the asset valuation (buy) side.
     const sale=asSell(q,now);
-    if(sale){
-     patch.sellQuotes??={...d.sellQuotes};patch.sellQuotes[c]=sale;
-    }
-    if(q.at===old){status(c,sale?'':'暂无更新');continue}
+    patch.sellQuotes??={...d.sellQuotes};patch.sellQuotes[c]=sale;
+    if(d.manualFX?.[c]){patch.manualFX??={...d.manualFX};delete patch.manualFX[c]}
     if(!patch.priceFX){
      patch.priceFX={...d.rates,...d.priceFX};patch.priceCash={...d.rates,...d.priceCash};
      patch.rateDates={...d.rateDates};patch.quoteAt={...d.quoteAt};
     }
-    patch.priceFX[c]=rnd(q.p/100,1e9);patch.priceCash[c]=rnd(q.second/100,1e9);
+    patch.priceFX[c]=patch.priceCash[c]=sale.rate;
     patch.rateDates[c]=q.at.slice(0,10);patch.quoteAt[c]=q.at;
    }
    status(c,state);
@@ -193,7 +199,11 @@ const Market=(()=>{
  }
  function selling(d,c,now=Date.now()){
    const q=d.sellQuotes?.[c];
-   return q&&validPrice(q.rate)&&fresh(q.at,now)?q:null;
+   return q&&validPrice(q.rate)&&fresh(q.at,now)&&q.at.slice(0,10)===fmt(now).slice(0,10)?q:null;
+ }
+ function sample(d,c,date){
+   const point=d.series?.['fx'+c]?.find(r=>r[0]===date);
+   return point&&validPrice(point[1])?{at:date+' 23:00:00',rate:point[1],sample:true}:null;
  }
  // Missing sell prices (including older four-field responses) are not quotes for a transaction.
  function quote(raw,c,now=Date.now()){
@@ -202,7 +212,7 @@ const Market=(()=>{
    const [,spot,cash,at,sell]=lines[0];
    return asSell({p:+spot,second:+cash,at,sell:+sell},now);
  }
- return {marketNow,selling,quote,inspect,request,provider,name,unitPrice,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
+ return {marketNow,sample,selling,quote,inspect,request,provider,name,unitPrice,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
 })();
 if(typeof module!=='undefined')module.exports=Market;
 

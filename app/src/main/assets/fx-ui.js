@@ -2,7 +2,7 @@
 const FxUI=(()=>{
  const names={CNY:'人民币',JPY:'日元',HKD:'港币',USD:'美元',KRW:'韩元'};
  const options=Object.entries(names).map(([c,label])=>[c,label+' · '+c]);
- const modes={book:'账本汇率',live:'实时牌价',four:'4 汇',custom:'自定义'};
+ const modes={live:'现汇卖出',book:'含货转费',four:'4 汇',custom:'自定义'};
  const format=(c,rate)=>c==='JPY'?'100 日元 = '+Number((rate*100).toFixed(7))+' 元':'1 '+c+' = '+rate+' 元';
  const terms=r=>r.feeCount?'货转费 '+r.feePct+'% × '+r.feeCount+' 次':'不加货转费';
  const label=r=>esc(modes[r.fxMode]||'入账汇率')+' · '+esc(format(r.ccy,r.bookFx))+
@@ -14,7 +14,7 @@ const FxUI=(()=>{
    for(const k of ['fx','fxAt','fxMode','fxCurrency','fxStatus','keepFx','sellFx','feePct','feeCount'])delete r[k];
  }
  function status(r,c){
-   if(r.fxStatus)return esc(r.fxStatus);
+   if(r.fxStatus&&(!r.date||r.date>=L.day()))return esc(r.fxStatus);
    let f;
    try{f=L.fxFields(db,c,r)}catch(e){return esc(e.message)}
    const amount=+r.amount,valid=amount>0&&Number.isFinite(amount)&&(!['JPY','KRW'].includes(c)||Number.isInteger(amount));
@@ -28,7 +28,7 @@ const FxUI=(()=>{
  }
  function panel(r,c){
    if(!c||c==='CNY')return '';
-   const mode=r.fxMode||'book';
+   const mode=r.fxMode||'live';
    const buttons=Object.entries(modes).filter(([k])=>k!=='four'||c==='JPY').map(([k,n])=>
      `<button type="button" data-act="fxChoice" data-id="${k}" aria-pressed="${!r.keepFx&&k===mode}">${n}</button>`).join('');
    const fee=mode==='book'&&!r.keepFx?`<details class="fxFee"><summary>调整货转费</summary><div class="two">
@@ -47,13 +47,14 @@ const FxUI=(()=>{
    return draft[+row.dataset.index];
  }
  function request(r,c){
+   if(r.date&&r.date<L.day())return;
    if(requests.has(r))return;
    const task={};requests.set(r,task);
    r.fxStatus='正在查询中行现汇卖出价…';
    function done(q){
      if(requests.get(r)!==task)return;
      requests.delete(r);
-     if(q){r.fx=q.rate;r.fxAt=q.at;r.fxCurrency=c;delete r.fxStatus}
+     if(q&&q.at.slice(0,10)===L.day()){r.fx=q.rate;r.fxAt=q.at;r.fxCurrency=c;delete r.fxStatus}
      else r.fxStatus='未取得中行现汇卖出价。点选汇率重试，或手动输入。';
      for(const box of view.querySelectorAll('.fxPanel')){
        if(context(box)===r&&box.dataset.currency===c)box.querySelector('.fxStatus').innerHTML=status(r,c);
@@ -83,12 +84,13 @@ const FxUI=(()=>{
    if(page==='edit')edited=true;
  }
  function input(el){
-   if(!el.matches('.fxRate,.feePct,.feeCount,[data-k="amount"],#ob-amount,#payAmount'))return;
+   if(!el.matches('.fxRate,.feePct,.feeCount,[data-k="amount"],[data-k="date"],#ob-amount,#payAmount'))return;
    const r=context(el),box=(el.closest('[data-index]')||view).querySelector('.fxPanel');
    if(!r||!box)return;
    if(el.matches('.fxRate'))r.fx=el.value;
    else if(el.matches('.feePct'))r.feePct=el.value;
    else if(el.matches('.feeCount'))r.feeCount=Number(el.value);
+   else if(el.dataset.k==='date')r.date=el.value;
    else r.amount=el.value;
    if(page==='edit')edited=true;
    box.querySelector('.fxStatus').innerHTML=status(r,box.dataset.currency);

@@ -33,10 +33,11 @@
 .pgrid small{font-size:11px;padding:0 0 5px}
 .pcell{display:flex;flex-direction:column;gap:3px;min-width:0;border-radius:6px;min-height:49px;background:var(--field);line-height:1.15;position:relative;color:var(--muted);font-size:13px;font-weight:500}
 .pcell span{color:var(--ink)}
+.pcell.partial::after{content:"";position:absolute;top:5px;right:4px;border-radius:50%;width:4px;height:4px;background:currentColor;opacity:.75}
 .pcell b{font-size:clamp(10px,2.94vw,13px);font-family:var(--num);font-weight:600;letter-spacing:-.25px}
 .seven .pcell b{font-size:clamp(9px,2.55vw,12px)}
-.seven .pcell.tight b{font-size:clamp(8px,2.4vw,12px);letter-spacing:-.34px}
-.five .pcell.tight b{font-size:clamp(9px,2.72vw,13px)}
+.seven .pcell.narrowNumber b{font-size:clamp(8px,2.4vw,12px);letter-spacing:-.34px}
+.five .pcell.narrowNumber b{font-size:clamp(9px,2.72vw,13px)}
 .multi .pcell{min-height:60px}
 .pcell.gain{background:var(--up);color:var(--green)}
 .pcell.loss{background:var(--dn);color:var(--red)}

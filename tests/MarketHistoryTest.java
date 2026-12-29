@@ -18,6 +18,15 @@ final class MarketHistoryTest {
         JSONObject report=new JSONObject().put("code",200).put("result",true).put("data",new JSONArray().put(fund));
         ok(MarketHistory.parse("wmSAMPLE1",report).equals("wmSAMPLE1|2026-02-01|1.2\n"));
         ok(MarketHistory.parse("wmSAMPLE2",report).isEmpty());
-        System.out.println("PASS: price history parser, raw close, fund NAV, matching disclosure code");
+        String entry="<tr><td>2026-02-02</td><td>23:00:00</td><td>4.2345</td></tr>";
+        String page="<title>中国银行日元外汇牌价（JPY）</title><table><caption>现汇卖出价当日最后采样价（北京时间，由新到旧）</caption>"
+            +"<thead><tr><th scope=\"col\">日期</th><th scope=\"col\">最后采样时间</th><th scope=\"col\">现汇卖出价</th></tr></thead>"
+            +"<tbody>"+entry+"</tbody></table>";
+        ok(MarketHistory.dailySell("fxJPY",page).equals("fxJPY|2026-02-02|4.2345\n"));
+        ok(MarketHistory.dailySell("fxUSD",page).isEmpty());
+        ok(MarketHistory.dailySell("fxJPY",page.replace("卖出","买入")).isEmpty());
+        ok(MarketHistory.dailySell("fxJPY",page.replace("23:00","22:00")).isEmpty());
+        ok(MarketHistory.dailySell("fxJPY",page.replace(entry,entry+entry)).isEmpty());
+        System.out.println("PASS: raw close, fund NAV, matching disclosure code and dated BOC sell samples");
     }
 }

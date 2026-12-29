@@ -25,7 +25,7 @@ def run(b,assets,width,tone):
       window.cloud=[[header({7:'状态',15:'交易编号'})],[header({6:'实收金额',13:'订单编号'})],[[.006,.016]],
        [['月结卡','CNY',340,'待还',12,0],['随心付','CNY',110,'待还',0,date],['信用卡','CNY',60,'待还']]];
       db={...sample(),demo:false,autoPrices:false,orders:[],subscriptions:[bill],sheet14:Reconcile.bind(cloud),
-        asof:prev,fxDate:prev,positions:[{product:'指数与股票',bank:'模拟证券',ccy:'CNY',value:1200,cny:1200},
+        asof:prev,fxDate:prev,series:{fxUSD:[[prev,6.5]]},returnBasis:{costs:[],interest:[],wallet:[],closes:[{day:prev,at:prev,net:200,USD:[6.4,150]}]},positions:[{product:'指数与股票',bank:'模拟证券',ccy:'CNY',value:1200,cny:1200},
         {product:'美元账户',bank:'海外组合',ccy:'USD',value:50,cny:325},{product:'储蓄',bank:'手动登记',value:35,ccy:'CNY',cny:35}],
         securities:[{g:0,c:'000001.SH',n:'示例 A 股',q:100,p:10,v:1000,d:prev},
         {g:0,c:'000222',n:'示例成长开放式基金',q:125,p:1.6,v:200,d:prev},
@@ -68,7 +68,7 @@ def run(b,assets,width,tone):
     assert js('saves===1')
     js("""()=>{
       db.autoPrices=true;App.quotes=()=>true;Pricing.check(true);
-      receive('prices','USD|660|650|'+Market.fmt(Date.now())+'\\njj000222|1.62|0|'+L.day()+'\\nwmDEMO77|0.99|0|'+L.day());
+      receive('prices','USD|655|650|'+Market.fmt(Date.now())+'|660\\njj000222|1.62|0|'+L.day()+'\\nwmDEMO77|0.99|0|'+L.day());
     }""")
     assert js("saves===2&&document.querySelector('#entry').value==='保留草稿'"),js("[saves,page,document.body.innerText.slice(0,120)]")
     assert js("Insights.snapshot(db,L.day()).total===16.18"),js("db.valuationDays")
@@ -83,6 +83,8 @@ def run(b,assets,width,tone):
     tap('tab','home')
     tap('valuation')
     snap('valuation')
+    assert '估值变化日历' in p.inner_text('#view') and '日变动' in p.inner_text('.perfCal')
+    assert '收益额' not in p.inner_text('.perfCal')
     assert p.locator('.pgrid.seven .pcell').count()>=28
     tap('perfScope','1')
     assert p.locator('.pgrid.five small').count()==5
@@ -249,7 +251,7 @@ def run(b,assets,width,tone):
       const prev=L.day(-1);
       db={...sample(),demo:false,autoPrices:false,asof:prev,fxDate:prev,rates:{CNY:1,USD:7},
         accounts:[{n:'美元定存',ccy:'USD',b:500},{n:'人民币定期存款',ccy:'CNY',b:200}],
-        orders:[],history:[],friends:[],batches:[],cash:4393,
+        orders:[],history:[],friends:[],batches:[],cash:4393,series:{fxUSD:[[L.day(),7]]},
         positions:[{bank,product,ccy:'USD',value:99,cny:693}],securities:[]};
       const deposit=(name,ccy,principal)=>({name,ccy,principal,end:date(L.day(9)),terms:prev+' 开立，1 个月，预计利息 1.00 '+ccy});
       window.fixture={products:[{bank,n:product,date:date(prev),c:'00ZZ0000',q:100,p:1.002,total:100.2,

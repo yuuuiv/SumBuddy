@@ -44,11 +44,14 @@ const SubUI=(()=>{
    const show=chunk.map(p=>{
      const ending=p.status==='active'&&S.ended(p),expired=p.status==='active'&&(ending||p.next<=today);
      const caption=p.status==='paused'?(p.expires?'停续 · 权益至 '+p.expires:'已停用'):(p.status==='verify'?'待核实 · ':ending?'需确认停续 · ':expired?'待核扣 · ':p.estimated?'预计 ':'下次 ')+(p.next||'日期未定');
+     const records=db.batches.filter(b=>b.renewal?.id===p.id).flatMap(b=>b.rows).reverse();
+     const history=records.length?'<details class="subBasis"><summary>已记扣款 · '+records.length+' 笔</summary>'+
+       records.map(r=>action('record',esc(r.date)+' · '+money(r.amount,r.ccy),esc(r.account),r.id)).join('')+'</details>':'';
      return `<div class="subRow">${btn('subEdit',`<span class="flex wrap"><strong>${esc(p.name)}</strong><small class="${expired?'due':''}">${caption}</small></span><span class="subEnd"><b class="num">${fmt(p)}</b><small>${S.cycles[p.cycle]}</small></span>${ic('next')}`,'item',p.id)}
        ${p.note&&p.status!=='active'?`<p class="hint wrap">${esc(p.note)}</p>`:''}
        ${p.stop&&p.status==='active'?`<p class="hint wrap">${p.stop} 起不计入预计。${ending?'请核对是否已在商户处关闭续费。若已关闭，请编辑为「已停用」。':'需自行在商户处停续。'}</p>`:''}
        ${p.note&&p.status==='active'?`<details class="subBasis"><summary>权益与扣款说明</summary><p class="hint wrap">${esc(p.note)}</p></details>`:''}
-       ${p.status==='active'?`<div class="subPay"><small class="flex wrap">${esc(p.account||'扣款账户待选')}</small>${btn('subPaid','核对扣款','soft',p.id)}</div>`:''}</div>`;
+       ${history}${p.status==='active'?`<div class="subPay"><small class="flex wrap">${esc(p.account||'扣款账户待选')}</small>${btn('subPaid','核对扣款','soft',p.id)}</div>`:''}</div>`;
    }).join('');
    return h+`<div class="subRange picker">${changeSpan('month','本月剩余')}${changeSpan('30','未来 30 天')}${changeSpan('365','未来一年')}</div>
      <section class="card subForecast"><div class="spread"><strong>预计扣款 · ${f.rows.length} 笔</strong><small>截至 ${f.end}</small></div>
@@ -92,6 +95,7 @@ const SubUI=(()=>{
      <label>实际扣款账户<select id="payAccount">${accountOptions(charge.account)}</select></label>
      <label>实际扣款金额 <b id="payUnit">${esc(charge.unit||'')}</b><input id="payAmount" inputmode="decimal" value="${esc(charge.amount)}" placeholder="按扣款账户币种填写"></label>
      <label>实际扣款日期<input type="date" id="payDay" max="${L.day()}" value="${esc(charge.date)}"></label>
+     <div id="payFx">${FxUI.panel(charge,charge.unit)}</div>
      <p class="hint">外币订阅按账单实扣金额记录。已有这笔流水或本期免单时，只推进日期。</p></section>`+
      btn('subCheck','预览订阅支出','primary full mt')+btn('subSkip','只推进日期，不记流水','link full mt');
  }
@@ -99,6 +103,7 @@ const SubUI=(()=>{
    const {review:r,warnings,next}=proposal,p=find(charge.id),v=r?.results[0];
    return head(v?'确认订阅支出':'推进续费日期')+`<section class="card"><h2 class="wrap">${esc(p.name)}</h2>
      ${slot('本期 · '+p.next,fmt(p))}${v?slot('实扣 · '+v.r.date,fmt(v.r))+slot(esc(v.feedback[0][0]),money(v.feedback[0][1],v.r.ccy)+' → '+money(v.feedback[0][2],v.r.ccy))+slot('分类','订阅'):slot('新增流水','0 笔')}
+     ${v&&v.r.ccy!=='CNY'?slot('折算依据',FxUI.label(v.r))+slot('折合人民币',num(-v.r.net)):''}
      ${slot('下次预计',next)}</section>`+
      (p.stop&&next>=p.stop?note('下期已超出计划，未计入预计。请在商户处核对并关闭实际续费。',true):'')+
      (v&&p.next>L.day()?note('本期尚未到预计日期，请核实已提前扣款。',true):'')+
@@ -120,7 +125,9 @@ const SubUI=(()=>{
    if(el.id!=='payAccount'||page!=='subPayment')return false;
    const p=find(charge.id),unit=m.accounts.find(a=>a.n===el.value)?.ccy||'';
    if(charge.unit!==unit)$('#payAmount').value=unit===p.ccy?p.amount:'';
-   charge.unit=unit;$('#payUnit').textContent=unit;return true;
+   if(charge.unit!==unit)FxUI.reset(charge);
+   charge.unit=unit;charge.amount=$('#payAmount').value;$('#payUnit').textContent=unit;
+   $('#payFx').innerHTML=FxUI.panel(charge,unit);FxUI.mount();return true;
  }
  function act(a,d){
    switch(a){
@@ -206,5 +213,5 @@ const SubUI=(()=>{
    toast('已生成待核实计划，请核对名称、周期、金额和日期');
    return true;
  }
- return {recognize,plansPreview,buildMerge,mergePreview,patchChange,summary,overview,editor,payment,planReview,payReview,back,change,act};
+ return {paymentDraft:()=>charge,recognize,plansPreview,buildMerge,mergePreview,patchChange,summary,overview,editor,payment,planReview,payReview,back,change,act};
 })();

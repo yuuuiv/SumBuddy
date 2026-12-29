@@ -107,7 +107,7 @@ const Reconcile=(()=>{
        here.set(f.id,book({id:f.id,person:f.person,title:f.title,date:0,direction:f.remain>0?'应收':'应付',amount:Math.abs(f.remain),note:'期初往来'},f.ccy,f.nativeAmount,f.bookFx));
      }else if(remote.F.has(f.id)){
        const found=remote.F.get(f.id);
-       if(!f.ccy&&found.ccy&&found.amount*(found.direction==='应收'?1:-1)===f.remain){
+       if(!f.corrected&&!f.ccy&&found.ccy&&found.amount*(found.direction==='应收'?1:-1)===f.remain){
          Object.assign(d.friends.find(v=>v.id===f.id),nativeFields(found));
          if(!base.F.has(f.id))down.push('补全原币 · '+describe(found)+' · 不新增流水');
        }
@@ -290,6 +290,11 @@ const Reconcile=(()=>{
    ok(!db.demo&&db.sheet14?.v===1,'请先用个人更新包补充这份账本，演示账本不能连接');
    const remote=parse(raw),base=parse(db.sheet14.raw);checkBase(base,remote);
    const d=L.copy(db),m=L.replay(db),ops=[],up=[],down=[],skips=[],conflicts=[];
+   // A phone-only correction is not a new transaction or permission to overwrite a remote row.
+   for(const {kind,id} of db.localCorrections||[]){
+     const msg=({row:'流水',friend:'往来',order:'订单'})[kind];
+     if(msg)skips.push(msg+'已在手机更正，原表未覆盖 · '+id);
+   }
    const fx=raw[4]?prepareFriends(db,d,remote,base,ops,up,down,conflicts):null;
    const mapTx=fx?.mapTx||txRow;
    const byid=new Map(m.history.filter(x=>!x.basis).map(x=>mapTx(x)).map(t=>[t.id,t]));

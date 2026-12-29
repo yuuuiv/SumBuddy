@@ -14,7 +14,7 @@ final class Quotes {
     static final Pattern SYMBOL=Pattern.compile("(?:(?:sh|sz|jj)[0-9]{6}|us[A-Z]{1,6}|wm[A-Z0-9]{6,20})");
     private static final Pattern LINE=Pattern.compile("v_([A-Za-z0-9]+)=\"([^\"\\r\\n]{1,4096})\";");
     private static final Pattern ROW=Pattern.compile("(?is)<tr\\b[^>]*>(.*?)</tr>");
-    private static final Pattern CELL=Pattern.compile("(?is)<td\\b[^>]*>([^<>]*)</td>");
+    private static final Pattern CELL=Pattern.compile("(?is)<td\\b[^>]*>(.*?)</td>");
     static String fetch(String symbols,boolean fx) {
         if(symbols==null||symbols.length()>1500)return "";
         Set<String> keys=new LinkedHashSet<>();
@@ -84,7 +84,9 @@ final class Quotes {
     }
     static boolean price(String s){return s.matches("[0-9]{1,9}(?:\\.[0-9]{1,9})?") && Double.parseDouble(s)>0;}
     static String bank(String html){
-        if(!html.contains("现汇买入价")||!html.contains("现钞买入价")||html.indexOf("现汇买入价")>=html.indexOf("现钞买入价"))return "";
+        // Only consume the columns whose meaning we have verified, in order.
+        String headers = html.replaceAll("(?s)<[^>]*>", "").replaceAll("\\s+", "");
+        if(!headers.contains("货币名称现汇买入价现钞买入价现汇卖出价现钞卖出价中行折算价发布日期"))return "";
         Matcher rows=ROW.matcher(html);
         Map<String,String> names=new HashMap<>();
         names.put("美元","USD");names.put("港币","HKD");names.put("日元","JPY");names.put("韩国元","KRW");names.put("韩元","KRW");
@@ -92,12 +94,13 @@ final class Quotes {
         Set<String> found=new HashSet<>();String stamp=null;
         while(rows.find()){
             Matcher cells=CELL.matcher(rows.group(1));List<String> a=new ArrayList<>();
-            while(cells.find())a.add(cells.group(1).trim());
+            while(cells.find())a.add(cells.group(1).replaceAll("(?s)<[^>]+>","").trim());
             if(a.size()<7||!names.containsKey(a.get(0)))continue;
             String key=names.get(a.get(0)),time=a.get(6).replace('/','-');
-            if(!found.add(key)||!price(a.get(1))||!price(a.get(2))||!time.matches("\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d")||(stamp!=null&&!stamp.equals(time)))return "";
+            if(!found.add(key)||!price(a.get(1))||!price(a.get(2))||!price(a.get(3))
+                    ||Double.parseDouble(a.get(3))<Double.parseDouble(a.get(1))||!time.matches("\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d")||(stamp!=null&&!stamp.equals(time)))return "";
             stamp=time;
-            s.append(key).append('|').append(a.get(1)).append('|').append(a.get(2)).append('|').append(time).append('\n');
+            s.append(key).append('|').append(a.get(1)).append('|').append(a.get(2)).append('|').append(time).append('|').append(a.get(3)).append('\n');
         }
         return found.size()==4?s.toString():"";
     }

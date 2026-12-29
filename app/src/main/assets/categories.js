@@ -58,7 +58,7 @@ const Categories=(()=>{
    if((r.category||empty)===next&&next!==empty)edited.delete(r.id);else edited.set(r.id,next);
   }
   return {...d,categoryEdits:[...edited].map(([id,category])=>({id,category})),
-    batches:d.batches.map(b=>({...b,rows:b.rows.map(r=>sel.has(r.id)?{...r,category:sel.get(r.id)}:r)}))};
+    batches:d.batches.map(b=>({...b,rows:b.rows.map(r=>sel.has(r.id)?{...r,category:sel.get(r.id),...(r.accrual?{ownCategory:true}:{})}:r)}))};
  }
  function manage(d,rows,index,name,text,remove=false){
   name=clean(name);

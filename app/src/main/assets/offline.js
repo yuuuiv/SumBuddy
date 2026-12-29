@@ -1,6 +1,12 @@
 'use strict';
 const LocalUI=(()=>{
  let origin='unlock',kind='',form={},proposed=null,extra='',previous='',snapshot=null;
+ let correction='',priorForm=null,proposal=null;
+ function beginCorrection(k,id){
+   origin=page;kind=k;proposed=null;snapshot=db;extra='';correction=id;
+   priorForm=k==='friend'?Corrections.peerDraft(db,id):Corrections.orderDraft(db,id);
+   form={...priorForm};goto('localForm');
+ }
  const presets=['微信零钱','支付宝余额','现金','银行卡'];
  const B=LocalBook;
  const names={new:'新建账本',account:'添加账户',holding:'登记持仓',fx:'更新汇率',friend:'登记往来',order:'添加待收订单',receipt:'核对闲鱼到账',privacy:'本地数据说明',erase:'清除本机账本'};
@@ -13,6 +19,7 @@ const LocalUI=(()=>{
    (!form.id&&kind==='receipt'?note('未读全订单编号，请从闲鱼复制 19 位订单号。',true):'');
  const ccyNames={CNY:'人民币',USD:'美元',JPY:'日元',HKD:'港币',KRW:'韩元'};
  function begin(k,id=''){
+   correction='';priorForm=proposal=null;
    origin=page;kind=k;proposed=null;snapshot=db;form={};extra='';
    switch(k){
      case 'new': form={on0:true,on1:true,on2:true};break;
@@ -81,9 +88,9 @@ const LocalUI=(()=>{
  function peer(){
    return `<div class="card">${select('方向','dir',[['收','别人欠我'],['付','我欠别人']])}${textBox('昵称','person','对方的名字',32)}
     ${textBox('项目','title','如合租押金',60)}
-    <div class="two">${select('币种','ccy',FxUI.options)}${amountBox('待结金额 · '+form.ccy,'amount',['JPY','KRW'].includes(form.ccy)?'整数':'0.00')}</div>
+    <div class="two">${select('币种','ccy',FxUI.options)}${amountBox((correction?'原始金额':'待结金额')+' · '+form.ccy,'amount',['JPY','KRW'].includes(form.ccy)?'整数':'0.00')}</div>
     ${FxUI.panel(form,form.ccy)}</div>`+
-    note('只登记已有债权或欠款，暂不动账户余额。已用 AA、垫付或分摊记录的项目无需另记。');
+    note(correction?'填写结算前的原始金额。已登记的收付款会从中扣除。':'只登记已有债权或欠款，暂不动账户余额。已用 AA、垫付或分摊记录的项目无需另记。');
  }
  function order(){
    const choices=B.wallets(db);
@@ -121,7 +128,7 @@ const LocalUI=(()=>{
    <p>在设置中可清理缓存或清除本机账本。清除前请另存需要保留的备份。外部保存的文件需自行管理。${Restore.bundled()?'此安装包含一份加密旧快照。清除本机账本后，快照仍在安装包中。请勿转发私人安装包。':''}</p></div>`;
  }
  function render(){
-   let content=head(names[kind]);
+   let content=head(correction?kind==='friend'?'编辑往来':'编辑订单':names[kind]);
    if(kind==='privacy')return content+privacy();
    if(kind==='erase')return content+note('将永久清除本应用中的当前账本、分类、持仓与往来。已导出的文件和另一个版本的数据不受影响。请先备份。',true)+check('我确认清除本机账本')+textBox('输入「清除」确认','erase','清除')+rowActions('back','localErase','确认清除');
    return content+({new:prepare,account:financial,holding:financial,fx:exchange,order,receipt,friend:peer})[kind]()+
@@ -144,6 +151,13 @@ const LocalUI=(()=>{
  function build(){
    capture();extra='';proposed=null;
    if(snapshot!==db)throw Error('账本已变化，请返回后重试');
+   if(correction){
+     proposal=kind==='friend'?Corrections.savePeer(db,m,correction,form):Corrections.saveOrder(db,m,correction,form);
+     proposed=proposal.data;
+     const after=kind==='friend'?Corrections.peerDraft(proposed,correction):Corrections.orderDraft(proposed,proposal.order.id);
+     extra=RecordUI.localDiff(kind,priorForm,after,proposal);
+     goto('localReview');return;
+   }
    if(kind==='new'){
      const chosen=presets.flatMap((name,i)=>form['on'+i]?[{name,b:form['b'+i]}]:[]);
      if(form.name||form.b)chosen.push({name:form.name,b:form.b});
@@ -183,6 +197,7 @@ const LocalUI=(()=>{
    if(proposed)goto('localReview');
  }
  function reviewLocal(){
+   if(correction)return head('核对修改')+title('原记录与修改后')+extra+rowActions('back','localCommit','确认修改');
    const t=L.totals(L.replay(proposed)),delta=kind==='new'?0:L.round(t.net-L.totals(m).net);
    return head('核对'+(kind==='new'?'期初余额':'变动'))+list(extra)+
      title('净资产')+list((kind==='new'?'':slot('变动',signed(delta)))+slot('确认后',num(t.net)))+
@@ -197,6 +212,10 @@ const LocalUI=(()=>{
    checkAck();
    if(page!=='localReview'||!proposed||db!==snapshot)throw Error('请重新预览');
    persist(kind==='fx'?Insights.track(m,proposed):proposed);
+   if(correction){
+     if(kind==='order')RecordUI.renamed(proposal.order.id);
+     discard();goto('detail');toast('已修改原记录');return;
+   }
    const create=kind==='new';
    if(create){reset();App.ready()}
    const status=kind==='receipt'?'已到账':kind==='order'?'全部':'';
@@ -209,7 +228,7 @@ const LocalUI=(()=>{
    if(!App.eraseLedger())throw Error('未能清除，请检查本机存储');
    db=m=null;Pricing.reset();reset();discard();App.cancelImport();goto('unlock');toast('本机账本已清除');
  }
- function discard(){form={};extra='';proposed=snapshot=null;kind=''}
+ function discard(){correction='';priorForm=proposal=null;form={};extra='';proposed=snapshot=null;kind=''}
  function backLocal(){
    if(page==='localReview'){proposed=null;extra='';goto('localForm');return true}
    if(page==='localForm'){discard();goto(Navigation.previous(origin));return true}
@@ -228,7 +247,7 @@ const LocalUI=(()=>{
      ((db.securities||[]).some(t=>t.wm&&!db.manualMarks?.[t.g])?btn('pic',ic('img')+'从持仓截图核对净值','soft full mt'):'')+
      title('汇率','<small>每 1 单位折合人民币</small>')+
      (currency.length?list(currency.map(c=>action('local-fx',ccyNames[c]+' · '+c,
-       '现汇 '+localUnits((db.priceFX||db.rates)[c])+' 元'+Pricing.fxLine(c),c)).join('')):empty('添加外币账户或持仓后，可在这里调整汇率'));
+       '估值 · 现汇买入 '+localUnits((db.priceFX||db.rates)[c])+' 元'+Pricing.fxLine(c),c)).join('')):empty('添加外币账户或持仓后，可在这里调整汇率'));
  }
  function actLocal(a,id){
    if(a.startsWith('local-')){begin(a.slice(6),id);return true}
@@ -237,5 +256,5 @@ const LocalUI=(()=>{
    if(a==='localErase'){erase();return true}
    return false;
  }
- return {capture,friendDraft:()=>kind==='friend'?form:null,onboarding,render,reviewLocal,backLocal,change,actLocal,pricePage,reset};
+ return {beginCorrection,capture,friendDraft:()=>kind==='friend'?form:null,onboarding,render,reviewLocal,backLocal,change,actLocal,pricePage,reset};
 })();

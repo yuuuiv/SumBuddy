@@ -3,7 +3,7 @@ const Sales=(()=>{
  let filter='全部',query='',ship='',candidates=[],shippingInfo=null;
  function history(){
    return m.history.filter(x=>x.order||String(x.sheetId||x.id).startsWith('XY-')).map(x=>({
-      id:x.order||(x.sheetId||x.id).slice(3),title:x.memo.replace(/^闲鱼 · \d+ · /,''),status:'已到账',net:x.amount,date:x.date,account:x.account
+      id:Corrections.orderId(x),title:Corrections.order(db,Corrections.orderId(x))?.title||(x.memo||'').replace(/^闲鱼 · \d+ · /,''),status:'已到账',net:x.amount,date:x.date,account:x.account
    }));
  }
  const find=id=>m.orders.find(o=>o.id===id);
@@ -13,7 +13,7 @@ const Sales=(()=>{
    return hits.map(o=>{
      const settled=o.status==='已到账';
      const actions=settled?'':`<div class="xyTools">${btn('xyCopy','再记同款','link',o.id)}${o.status==='待发货'?btn('xyShip','标为已发货','soft',o.id):!o.shipped?btn('xyShip','补发货时间','soft',o.id):''}${btn('xyPay','确认到账','primary',o.id)}</div>`;
-     return `<div class="card xyRow"><div class="spread"><small>${esc(o.status)} · ${esc(o.id)}</small><strong class="num">${money(o.net)}</strong></div><p class="wrap">${esc(o.title)}</p><small>${settled?esc(o.date)+' · '+esc(o.account):esc(o.qty||1)+' 件 · 成交 '+money(o.gross)+' · 手续费 '+money(o.fee)}</small>${actions}</div>`;
+     return `<div class="card xyRow"><div class="spread"><small>${esc(o.status)} · ${esc(o.id)}</small><strong class="num">${money(o.net)}</strong></div>${btn('xyFocus','<strong class="wrap">'+esc(o.title)+'</strong>'+ic('next'),'xyDetail',o.id)}<small>${settled?esc(o.date)+' · '+esc(o.account):esc(o.qty||1)+' 件 · 成交 '+money(o.gross)+' · 手续费 '+money(o.fee)}</small>${actions}</div>`;
    }).join('')||empty('没有匹配的订单');
  }
  function panel(){
@@ -195,7 +195,6 @@ const Sales=(()=>{
  function act(k,id){
    switch(k){
      case 'sales':query='';filter='全部';return false;
-     case 'xyFocus':mode='sales';filter='全部';query=id;goto('friends',true,false,true);break;
      case 'xyFilter':filter=id;goto('friends',false);break;
      case 'xyPic':App.pick();break;
      case 'xyCopy':{

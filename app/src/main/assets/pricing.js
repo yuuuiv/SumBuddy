@@ -110,7 +110,7 @@ const Pricing=(()=>{
    <div class="spread"><b>前台自动更新</b>${btn('autoPrice',on?'已开启 · 关闭':'已关闭 · 开启')}</div>
    <p class="hint">前台每 15 分钟检查，失败时保留原值。</p>
    ${hasData()?'':'<p class="hint">登记持仓代码和份额，或添加外币账户后即可查询。</p>'}
-   <details class="how"><summary>行情来源与隐私</summary>腾讯行情提供股票报价和基金单位净值。银行理财取中银、工银官方披露。中行现汇、现钞分别按买入价折算。行情可能延迟，交易时段会变化。查询只使用公开代码和披露编号，不发送名称、金额、份额、流水或 Google 凭据。买卖、分红和拆股后请核对份额。</details>
+   <details class="how"><summary>行情来源与隐私</summary>腾讯行情提供股票报价和基金单位净值。银行理财取中银、工银官方披露。资产估值用中行买入价，记账用现汇卖出价。行情可能延迟，交易时段会变化。查询只使用公开代码和披露编号，不发送名称、金额、份额、流水或 Google 凭据。买卖、分红和拆股后请核对份额。</details>
   </div>`;
  }
  function state(k){
@@ -123,7 +123,7 @@ const Pricing=(()=>{
  }
  function fxLine(c){
   const at=db.quoteAt?.[c];
-  return (at?'<br>中国银行 · '+esc(String(at).slice(0,16))+' · 现钞 '+localUnits(db.priceCash?.[c]):'<br>本机记录 · '+esc(LocalBook.lastRateDate(db,c)))+state(c);
+  return (at?'<br>中国银行 · '+esc(String(at).slice(0,16))+' · 钞买 '+localUnits(db.priceCash?.[c])+(Market.selling(db,c)?'<br>记账 · 现汇卖出 '+localUnits(db.sellQuotes[c].rate):''):'<br>本机记录 · '+esc(LocalBook.lastRateDate(db,c)))+state(c);
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(check,100)});
  if(typeof setInterval==='function')setInterval(check,60000);

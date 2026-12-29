@@ -17,7 +17,7 @@ const base={v:1,history:[],batches:[],accounts,asof:before,fxDate:before,rates:{
  {product:'基金账户',bank:'银行',value:100,cny:100,ccy:'CNY'},{product:'自估',bank:'手动',value:30,cny:30,ccy:'CNY'}],
  securities:[{c:'XYZ',g:0,n:'股票',p:10,q:1.5,v:15,d:'2026-01-02'},{c:'ABC001',n:'理财',wm:true,g:0,p:1,q:5,v:5,d:before},
  {c:'123456',n:'基金',g:1,p:1,q:100,v:100,d:before}]};
-const feed='usXYZ|12|10|2026-01-05 12:30:00\nwmABC001|1.01|0|2026-01-06\njj123456|0.99|0|2026-01-06\nUSD|710|705|2026-01-06 09:01:00';
+const feed='usXYZ|12|10|2026-01-05 12:30:00\nwmABC001|1.01|0|2026-01-06\njj123456|0.99|0|2026-01-06\nUSD|710|705|2026-01-06 09:01:00|712';
 const report=M.inspect(base,feed,at);
 assert.equal(report.num,4);
 const change=I.track(L.replay(base),{...base,...report.patch},at);
@@ -31,7 +31,7 @@ assert.equal(s.total,L.round(L.replay(change).cash-L.replay(base).cash));
 assert.deepEqual(I.snapshot(I.track(L.replay(change),change,at),day),s);
 assert.equal(M.inspect(change,feed,at).num,0);
 assert.equal(M.inspect(change,'bad data',at).num,0);
-const withReceipt={...change,batches:[L.preview(change,[{date:L.day(),amount:50,type:'收入',account:'外币',ccy:'USD',memo:'测试'}],'receive').batch]};
+const withReceipt={...change,batches:[L.preview(change,[{date:L.day(),amount:50,type:'收入',account:'外币',ccy:'USD',memo:'测试',fxMode:'custom',fx:7.1}],'receive').batch]};
 const next=I.track(L.replay(withReceipt),{...withReceipt,priceFX:{CNY:1,USD:7.2}},at+60000);
 assert.equal(I.snapshot(next,day).total,L.round(3.05*7-1+48.05*.1+.5+9.805));
 assert.equal(I.snapshot(next,tomorrow).at,undefined);

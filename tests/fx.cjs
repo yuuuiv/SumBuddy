@@ -9,8 +9,12 @@ function seed(raw){return {v:1,asof:day,fxDate:day,rates:{CNY:1},accounts:[{n:A,
 function add(d,r,uid){return {...d,batches:[...d.batches,L.preview(d,[{date:day,account:A,...r}],uid).batch]}}
 
 const Market=require(src+'market'),Period=require(src+'range');
-const at=Market.fmt(Date.now()),spot=Market.quote('JPY|4.1|4.0|'+at,'JPY');
+const at=Market.fmt(Date.now()),spot=Market.quote('JPY|4.06|4.0|'+at+'|4.1','JPY');
 assert.deepEqual(spot,{rate:.041,at});
+assert.equal(Market.quote('JPY|4.1|4.0|'+at,'JPY'),null);
+assert.equal(Market.quote('JPY|4.1|4.0|'+at+'|4.02','JPY'),null);
+assert.equal(Market.quote('JPY|4.1|4.0|'+at+'|4.2|4.3','JPY'),null);
+assert.equal(Market.quote('JPY|4.1|4.0|2000-01-01 00:00:00|4.2','JPY'),null);
 assert.equal(Market.quote('JPY|4.1|4|2000-01-01 00:00:00','JPY'),null);
 function commit(raw,p){
  const copy=L.copy(raw);
@@ -81,7 +85,19 @@ for(const [ccy,fx,units,part] of [['JPY',.04,10000,2500],['JPY',.040985,12345,35
    assert.equal(Period.project(x,m,'收付实现').filter(Boolean)[0].net,sign*L.round(part*fx));
   }
   const end=add(d1,{...pay,amount:L.round(units-part)},'last-02');
-  const [final]=commit(cl,R.plan(end,cl));
+  const [final,synced]=commit(cl,R.plan(end,cl));
+  const C=require(src+'corrections');
+  for(const mirror of [synced,R.finish(R.plan(db,final),final)]){
+    const before=L.replay(mirror),last=before.history.at(-1);
+    const form=C.makeDraft(mirror,before,last.id);
+    const changed=C.saveRow(mirror,before,last.id,{...form.input,amount:L.round(last.amount-10)});
+    assert.equal(changed.after.history.at(-1).sheetId,last.sheetId);
+    assert.equal(changed.after.friends[0].nativeRemain,10);
+    assert.equal(changed.data.localCorrections[0].id,last.id);
+    const preview=R.plan(changed.data,final);
+    assert.deepEqual(preview.ops,[]);
+    assert(preview.skips.some(x=>x.includes('手机更正')));
+  }
   const justPulled=L.replay(R.finish(R.plan(db,final),final));
   assert.equal(justPulled.friends.length,0);assert.equal(justPulled.accounts[1].b,sign*units);
   const cny=add(accrued,{type:pay.type,target:f.id,amount},'paid-03');

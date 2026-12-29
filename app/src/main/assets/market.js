@@ -69,9 +69,9 @@ const Market=(()=>{
   const data=new Map(),states={},patch={};let num=0,failed=0;
   const status=(k,msg)=>{states[k]=msg;if(!msg)num++;else if(msg!=='暂无更新')failed++};
   for(const line of String(raw).slice(0,12000).trim().split('\n')){
-   const [id,val,second,at,rest]=line.trim().split('|');
-   if(rest!==undefined||!validAt(at)||!validPrice(+val)||!validPrice(+second)&&second!=='0')continue;
-   data.set(id,data.has(id)?null:{p:+val,second:+second,at});
+   const [id,val,second,at,sell,rest]=line.trim().split('|');
+   if(rest!==undefined||sell!==undefined&&!fx.includes(id)||!validAt(at)||!validPrice(+val)||!validPrice(+second)&&second!=='0')continue;
+   data.set(id,data.has(id)?null:{p:+val,second:+second,at,sell:+sell});
   }
   const {currencies}=request(d);
   for(const c of currencies){
@@ -80,9 +80,15 @@ const Market=(()=>{
    let state='';
    if(!q||!q.second)state='未取到牌价';
    else if(q.at.length!==19||q.at>fmt(now+300000))state='发布时间异常';
-   else if(q.at<=old)state='暂无更新';
+   else if(q.at<old||q.at===old&&(!q.sell||d.sellQuotes?.[c]?.at===q.at))state='暂无更新';
    else if([q.p,q.second].some(x=>Math.abs(x/100/(d.priceFX||d.rates)[c]-1)>.2))state='牌价波动待核实';
    else {
+    // Never derive the sell side from the asset valuation (buy) side.
+    const sale=asSell(q,now);
+    if(sale){
+     patch.sellQuotes??={...d.sellQuotes};patch.sellQuotes[c]=sale;
+    }
+    if(q.at===old){status(c,sale?'':'暂无更新');continue}
     if(!patch.priceFX){
      patch.priceFX={...d.rates,...d.priceFX};patch.priceCash={...d.rates,...d.priceCash};
      patch.rateDates={...d.rateDates};patch.quoteAt={...d.quoteAt};
@@ -143,16 +149,25 @@ const Market=(()=>{
   if(!total||+total[1]!==rnd(t.q*+match[3]))throw Error('份额乘净值与截图总额不符，请手动核对');
   return {g,preview:mark(d,t,match[3],date,today)};
  }
- // A one-off quote belongs to the open draft, not to the portfolio.
+ function fresh(at,now){
+   return validAt(at)&&at.length===19&&at<=fmt(now+300000)&&at>=fmt(now-7*86400000);
+ }
+ function asSell({p,second,sell,at},now){
+   if(!fresh(at,now)||![p,second,sell].every(validPrice)||sell<p||sell>p*1.2)return null;
+   return {rate:rnd(sell/100,1e9),at};
+ }
+ function selling(d,c,now=Date.now()){
+   const q=d.sellQuotes?.[c];
+   return q&&validPrice(q.rate)&&fresh(q.at,now)?q:null;
+ }
+ // Missing sell prices (including older four-field responses) are not quotes for a transaction.
  function quote(raw,c,now=Date.now()){
    const lines=String(raw).trim().split('\n').map(x=>x.trim().split('|')).filter(row=>row[0]===c);
-   if(!fx.includes(c)||lines.length!==1||lines[0].length!==4)return null;
-   const [,spot,cash,at]=lines[0];
-   if(!validPrice(+spot)||!validPrice(+cash)||!validAt(at)||at.length!==19||
-     at>fmt(now+300000)||at<fmt(now-7*86400000))return null;
-   return {rate:rnd(+spot/100,1e9),at};
+   if(!fx.includes(c)||lines.length!==1||lines[0].length!==5)return null;
+   const [,spot,cash,at,sell]=lines[0];
+   return asSell({p:+spot,second:+cash,at,sell:+sell},now);
  }
- return {quote,inspect,request,provider,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
+ return {selling,quote,inspect,request,provider,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
 })();
 if(typeof module!=='undefined')module.exports=Market;
 

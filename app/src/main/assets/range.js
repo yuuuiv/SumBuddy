@@ -35,7 +35,7 @@ const Period=(()=>{
    if(r.accrual){
      if(accrual)return null;
      const src=byId.get(r.accrual);
-     return {...r,category:src?.category||r.category,net:(r.type==='往来收款'?1:-1)*Math.round(r.amount*(r.bookFx||1)*100+1e-8)/100};
+     return {...r,category:r.ownCategory?r.category:src?.category||r.category,net:(r.type==='往来收款'?1:-1)*Math.round(r.amount*(r.bookFx||1)*100+1e-8)/100};
    }
    if(!accrual)return r;
    const id=xyId(r);
@@ -49,7 +49,7 @@ const Period=(()=>{
      // Downstream settlement removes this pending row. Unknown shipment dates stay undated.
      rows.push({id:'XY-'+o.id,pending:o.id,origin:o.local14?'本机新增':'导入记录',
        account:'闲鱼待收',date:o.shipped?.slice(0,10)||'',ccy:'CNY',amount:o.net,
-       net:o.net,memo:o.title,category:'二手交易',type:'闲鱼待收'});
+       net:o.net,memo:o.title,category:o.category||'二手交易',type:'闲鱼待收'});
    }
   }
   return rows;

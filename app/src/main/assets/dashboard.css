@@ -121,3 +121,30 @@
  .flowPair{animation:flowIn .24s ease-out}
  @keyframes flowIn{from{opacity:.6;transform:translateY(2px)}}
 }
+
+/* One bill, with its original amount, unpaid portion and settlement history. */
+.billInfo .total,.orderInfo .num,.revisionLine,.projectSums b{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.billInfo .total{margin:6px 0 2px}
+.billInfo .wrap,.projectCard .wrap,.orderInfo .wrap{min-width:0}
+.recordSource summary,.closedProjects summary,.fxFee summary{display:flex;color:var(--blue);font-size:14px;font-weight:600;padding:13px 0;min-height:44px}
+.closedProjects{margin-top:8px}
+.projectCard+.projectCard{margin-top:10px}
+.projectSums{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.projectSums b{display:block;font:650 17px/1.5 var(--num)}
+.projectSums div+div{padding-left:14px;border-left:1px solid var(--line)}
+.xyDetail{width:100%;display:flex;justify-content:space-between;gap:10px;min-height:44px;text-align:left;color:var(--ink);padding:4px 0}
+.xyDetail svg{width:16px;color:var(--muted);flex:none}
+.revisionLine{padding:12px 0;display:grid;grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr);align-items:center;gap:4px 10px;font-size:15px;line-height:1.45}
+.revisionLine+.revisionLine{border-top:1px solid var(--line)}
+.revisionLine small{grid-column:1/-1}
+.revisionLine span,.revisionLine svg{color:var(--muted)}
+.revisionLine svg{width:16px;height:16px}
+.revisionLine b{text-align:right}
+.fxStatus{display:flex;align-items:center;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;padding:10px 0 2px;font-size:14px;overflow-wrap:anywhere}
+.fxStatus small{flex:1 0 100%;font-size:12px;line-height:1.6}
+.fxCost{display:block;color:var(--muted);font-variant-numeric:tabular-nums}
+.fxStatus strong{font-size:16px;color:var(--blue)}
+.fxFee summary{font-size:13px;padding:10px 0}
+.fxFee .two label{margin-top:0}
+.fxFee small{display:block;margin-top:6px}
+.fxModes button[aria-pressed=true]{color:var(--cta,#fff)}

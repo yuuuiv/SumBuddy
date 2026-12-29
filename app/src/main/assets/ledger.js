@@ -30,16 +30,37 @@ const Ledger = (() => {
    requireThat(rate>0,'请核对汇率');
    return rate;
  }
- function selectedRate(d,c,input,account){
-   if(c==='CNY')return 1;
+ // The fee is a personal estimate. Store the selected rate and its inputs at booking time.
+ function feeTerms(input){
+   const pct=String(input.feePct??1.95),count=Number(input.feeCount??2);
+   requireThat(/^\d{1,2}(?:\.\d{1,4})?$/.test(pct)&&+pct<=20&&[0,1,2].includes(count),'请核对货转费率（0 至 20%）和次数');
+   return {feePct:+pct,feeCount:count};
+ }
+ function fxFields(d,c,input){
+   if(c==='CNY')return {};
+   if(input.keepFx&&input.ccy===c){
+     const fields={bookFx:exchange(d,c,input.keepFx)};
+     for(const k of ['fxMode','fxAt','sellFx','feePct','feeCount'])if(input[k]!=null)fields[k]=input[k];
+     return fields;
+   }
    const mode=input.fxMode||'book';
    if(mode==='four'){
-     requireThat(c==='JPY','4 汇只适用于日元');return .04;
+     requireThat(c==='JPY','4 汇只适用于日元');return {fxMode:mode,bookFx:.04};
    }
-   if(mode==='live')requireThat(input.fx&&input.fxAt&&input.fxCurrency===c,'请先获取实时牌价，或选择其他汇率');
-   if(mode==='custom')requireThat(String(input.fx||'').trim(),'请先填写自定义汇率');
-   return exchange(d,c,input.fx||quotes().activeFX(d,account||{ccy:c,n:''}));
+   if(mode==='custom'){
+     requireThat(String(input.fx||'').trim(),'请先填写自定义汇率');
+     return {fxMode:mode,bookFx:exchange(d,c,input.fx)};
+   }
+   requireThat(mode==='book'||mode==='live','请选择汇率');
+   const q=input.fxCurrency===c&&input.fxAt&&input.fx?{rate:input.fx,at:input.fxAt}:
+     mode==='book'&&!input.fxStatus?quotes().selling(d,c):null;
+   requireThat(q,'请获取实时现汇卖出价，或选择其他汇率');
+   const base=exchange(d,c,q.rate);
+   const fee=mode==='book'?feeTerms(input):{};
+   const rate=mode==='book'?base*(1+fee.feePct/100)**fee.feeCount:base;
+   return {fxMode:mode,sellFx:base,fxAt:q.at,bookFx:exchange(d,c,rate),...fee};
  }
+ function selectedRate(d,c,input){return fxFields(d,c,input).bookFx??1}
  function denomination(ccy,original,bookFx){
    if(!ccy||ccy==='CNY')return {};
    const nativeAmount=amount(original,ccy);
@@ -121,9 +142,14 @@ const Ledger = (() => {
    requireThat(r.memo.length<=200,'备注请缩短到 200 字以内');
    requireThat(!input.ccy||input.ccy===acct.ccy,'币种与账户不符，请重新选择账户');
    r.ccy=acct.ccy;r.amount=amount(input.amount,r.ccy);
-   const balanceRate=accrual?1:quotes().activeFX(m,acct),rate=archive?(input.bookFx??m.rates[r.ccy]):selectedRate(m,r.ccy,input,acct),sign=positive.includes(r.type)?1:-1;
+   const balanceRate=accrual?1:quotes().activeFX(m,acct);
+   const transfer=['转账','还款'].includes(r.type);
+   const fields=archive||transfer?{}:fxFields(m,r.ccy,input);
+   const rate=archive?(input.bookFx??m.rates[r.ccy]):transfer?balanceRate:fields.bookFx??1,sign=positive.includes(r.type)?1:-1;
    r.bookFx=rate;
-   if(r.ccy!=='CNY'&&input.fxMode){r.fxMode=input.fxMode;if(input.fxAt)r.fxAt=input.fxAt}
+   if(r.ccy!=='CNY')for(const key of ['fxMode','fxAt','sellFx','feePct','feeCount']){
+     const value=(archive?input:fields)[key];if(value!=null)r[key]=value;
+   }
    r.category=clean(input.category).slice(0,40);
    requireThat(rate>0&&isFinite(rate),'缺少币种汇率');
    const isSplit=splitTypes.includes(r.type),isFriend=r.type.startsWith('往来'),isXY=r.type==='闲鱼到账';
@@ -147,7 +173,12 @@ const Ledger = (() => {
    }else if(isSplit){
      requireThat(!m.history.some(h=>h.date===r.date&&h.memo===r.memo&&splitTypes.includes(h.type)),'同一天已用过这个分摊项目名，请区分');
      const d=distribute(r,r.ccy,rate);mine=d.mine;
+     r.splitKeys=[];
      for(const f of d.debts) {
+       const key=input.splitKeys?.find(k=>k.person===f.person)?.id;
+       if(key)f.id=key;
+       r.splitKeys.push({person:f.person,id:f.id});
+       f.splitSource=id;f.date=r.date;
        requireThat(!m.friends.some(g=>g.id===f.id),'已存在同名分摊项目');
        m.friends.push(f);feedback.push([f.person+' · 应收',0,f.remain,'CNY']);
      }
@@ -155,17 +186,22 @@ const Ledger = (() => {
      const f=m.friends.find(x=>x.id===r.target);
      requireThat(f&&f.remain&&Math.sign(f.remain)===sign,'请选择方向正确的未结清项目');
      requireThat(!acct.debt&&acct.k!=='定期存款'&&(r.ccy==='CNY'||r.ccy===f.ccy),'请选择往来原币或人民币收付款账户');
-     if(f.accrual){
-       requireThat(r.date>=f.date,'实际收付不能早于权责发生日');
-       r.accrual=f.accrual;r.person=f.person;
-     }
+     if(f.accrual||f.splitSource&&!archive)requireThat(r.date>=f.date,'实际收付不能早于项目发生日');
+     r.person=f.person;
+     if(f.accrual)r.accrual=f.accrual;
+     if(input.ownCategory)r.ownCategory=true;
      const start=payable(f,r.ccy);
      const reduced=settlePart(f,r.ccy,r.amount);
      if(r.ccy!=='CNY')r.settledCny=reduced;
      feedback.push([f.person+' · '+f.title,start,payable(f,r.ccy),r.ccy]);
-     if(!f.remain) {r.sheetId='FR-'+f.id;r.memo='朋友结清 · '+f.person+' · '+f.title}
-     else if(!r.memo)r.memo='分次结算 · '+f.person+' · '+f.title;
+     if(!f.remain)r.sheetId='FR-'+f.id;
+     if(!r.memo||(!input.ownMemo&&(r.memo===f.title||/^(朋友结清|分次结算) · /.test(r.memo)))){
+       r.memo=(f.remain?'分次结算':'朋友结清')+' · '+f.person+' · '+f.title;
+     }else r.ownMemo=true;
      r.memo=r.memo.slice(0,200);
+     // A correction can reopen a previously closed claim. Never reuse the former closing ID.
+     if(input.keepSheetId) {r.keepSheetId=true;r.sheetId=input.sheetId||id}
+     if(!input.keepSheetId&&r.sheetId&&m.usedIds?.has(r.sheetId))r.sheetId=id;
      if(archive&&input.fromSheet){
        r.sheetId=input.sheetId||id;r.memo=clean(input.memo);r.fromSheet=true;
      }
@@ -173,10 +209,12 @@ const Ledger = (() => {
      const index=m.orders.findIndex(o=>o.id===r.order);requireThat(index>=0,'请选择待收订单，已入账的订单不能重记');
      const o=m.orders[index];
      requireThat(acct.ccy==='CNY'&&!acct.debt&&acct.k!=='定期存款','闲鱼到账请选择可用的人民币账户');
+     if(o.ordered&&!archive)requireThat(Math.floor(o.ordered)<=Date.parse(r.date)/86400000+25569,'到账不能早于下单日');
      if(o.shipped)requireThat(r.date>=o.shipped.slice(0,10),'到账不能早于发货日');
      if(o.status!=='已发货')warnings.push('订单仍标为待发货，只有实际收到款项才能记账');
      if(r.amount!==o.net)warnings.push('金额与预计净额不同，将按填写的实际金额入账');
-     r.memo='闲鱼 · '+o.id.slice(-6)+' · '+o.title;r.sheetId='XY-'+o.id;
+     r.memo=input.ownMemo&&r.memo?r.memo:'闲鱼 · '+o.id.slice(-6)+' · '+o.title;r.sheetId='XY-'+o.id;
+     if(input.ownMemo)r.ownMemo=true;
      m.orders.splice(index,1);feedback.push(['闲鱼 · 待收净额',o.net,0,'CNY']);
    }else if(['转账','还款'].includes(r.type)) {
      const dest=m.accounts.find(x=>x.n===r.target);
@@ -232,6 +270,7 @@ const Ledger = (() => {
      }
      if(!['转账','还款'].includes(r.type)||!r.target)continue;
      const id=r.sheetId||r.id,raw=rows.get(id),ccy=accounts.get(r.target);
+     if(r.legAmount>0){r.incoming={account:r.target,ccy,amount:r.legAmount};continue}
      const valid=!rows.has(id)||raw&&raw[1]===r.account&&raw[2]===r.amount&&raw[3]===r.type&&raw[4]===r.target&&raw[10]===r.ccy;
      r.incoming={account:r.target,ccy,amount:valid?transferAmount(r,ccy,raw):null};
    }
@@ -243,12 +282,12 @@ const Ledger = (() => {
      });
    }
  }
- function replay(db) {
+ function replay(db,rewrite=null) {
    const m=copy({...db,batches:undefined});
    const oldFx=new Map((m.sheet14?.raw?.[4]||[]).filter(r=>r[24]&&r[8]>0&&r[9]>0&&!r[7]&&!r[14]).map(r=>[r[24],r]));
    for(const f of m.friends){
      const row=oldFx.get(f.id);
-     if(!f.ccy&&row&&Number.isInteger(row[8])&&row[10]===f.remain&&round(row[8]*row[9])===Math.abs(f.remain)){
+     if(!f.corrected&&!f.ccy&&row&&Number.isInteger(row[8])&&row[10]===f.remain&&round(row[8]*row[9])===Math.abs(f.remain)){
        Object.assign(f,denomination('JPY',row[8],row[9]));
      }
    }
@@ -257,7 +296,22 @@ const Ledger = (() => {
      for(const r of m.history)if(edited.has(r.id))r.category=edited.get(r.id);
    }
    quotes().value(m);
-   for(const batch of db.batches)for(const r of batch.rows)apply(m,r,r.id,true);
+   // Corrections rebuild a private copy in the original order, including downstream settlements.
+   for(const batch of db.batches)for(const [i,r] of batch.rows.entries()){
+     const edit=!!rewrite&&rewrite.id===r.id;
+     const linked=rewrite?.cascade?.(r,r.target&&m.friends.find(f=>f.id===r.target));
+     const input=edit?rewrite.row:r;
+     if(linked&&m.friends.some(f=>f.id===r.target&&f.splitSource===rewrite.id&&f.date>r.date))
+       throw Error('实际收付不能早于项目发生日');
+     const keep=(edit||linked)&&rewrite.fixed(r);
+     const result=apply(m,keep?{...input,keepSheetId:true,sheetId:r.sheetId||r.id}:input,r.id,!edit);
+     if(edit){
+       rewrite.warnings=result.warnings;
+       if(r.fromSheet)result.r.fromSheet=true;
+       batch.rows[i]=copy(result.r);
+     }else if(linked)batch.rows[i]={...r,...copy(result.r)};
+   }
+   m.projects=m.friends;
    transferView(m);
    m.friends=m.friends.filter(f=>f.remain);
    return m;
@@ -291,6 +345,6 @@ const Ledger = (() => {
  function handoff(db){
    return {format:'zhangye.changes.v1',orders:copy(db.orders.filter(o=>o.local14||o.ship14)),demo:!!db.demo,base:db.asof,fxDate:db.fxDate,generated:day(),categoryEdits:copy(db.categoryEdits||[]),batches:db.batches.map(b=>({uid:b.uid,rows:b.rows.map(r=>({id:r.id,sheetId:r.sheetId,date:r.date,account:r.account,amount:r.amount,ccy:r.ccy,type:r.type,category:r.category||"",bookFx:r.bookFx??db.rates[r.ccy],target:r.target,memo:r.memo,split:r.split,order:r.order,...(r.basis?{basis:r.basis,person:r.person}:{}),...(r.accrual?{accrual:r.accrual,person:r.person}:{})}))}))};
  }
- return {types,positive,splitTypes,grouped,transferAmount,denomination,exchange,selectedRate,payable,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff};
+ return {types,positive,splitTypes,grouped,transferAmount,denomination,exchange,selectedRate,fxFields,feeTerms,payable,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff};
 })();
 if(typeof module!=='undefined')module.exports=Ledger;

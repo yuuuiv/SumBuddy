@@ -92,7 +92,7 @@ const Subscriptions=(()=>{
    if(!details)return {data:updated,next,warnings:[]};
    const acct=d.accounts.find(x=>x.n===details.account);
    insist(acct&&acct.k!=='定期存款','请选择实际扣款账户');
-   const review=ledger().preview(d,[{date:details.date,account:acct.n,type:'支出',category:'订阅',
+   const review=ledger().preview(d,[{...details,date:details.date,account:acct.n,type:'支出',category:'订阅',
       amount:details.amount,memo:'续费 · '+p.name}],uid);
    const r=review.results[0].r;
    if(r.date!==due)review.warnings.push('实扣日期与计划不同，下一期仍按原扣款日推算');

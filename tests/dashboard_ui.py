@@ -10,7 +10,7 @@ def run(b,assets,width,tone):
     p.set_default_timeout(3500)
     served=route_assets(p,assets)
     p.add_init_script("""window.App={appearance:()=>'%s',night:()=>false,load:()=>'',ready(){},
-      id:()=>crypto.randomUUID(),save(s){window.saves++;window.saved=JSON.parse(s);return true}};
+      id:()=>crypto.randomUUID(),space:()=>'[2048,0]',updatePage(){},save(s){window.saves++;window.saved=JSON.parse(s);return true}};
       window.saves=0;
       window.SheetPort={read(){receive('sheetRows',JSON.stringify(window.cloud))},
       stage(s){window.staged=JSON.parse(s);return 'demo'},dismiss(){window.staged=null},
@@ -46,10 +46,10 @@ def run(b,assets,width,tone):
     def expect(page):
         assert js("page") == page,(page,js('page'),js('document.querySelector("#toast").textContent'),errors)
         assert js("document.documentElement.scrollWidth<=innerWidth"),(page,width)
-    def snap(name):
+    def snap(name,suffix=''):
         expect(name)
         if len(sys.argv)>2:
-            p.screenshot(path=str(Path(sys.argv[2])/(name+str(width)+'.png')))
+            p.screenshot(path=str(Path(sys.argv[2])/(name+suffix+str(width)+'.png')))
     tap('sheet')
     assert js('saves===0&&staged.length===0&&!db.repaymentDays')
     tap('sheetConfirm')
@@ -72,8 +72,15 @@ def run(b,assets,width,tone):
     }""")
     assert js("saves===2&&document.querySelector('#entry').value==='保留草稿'"),js("[saves,page,document.body.innerText.slice(0,120)]")
     assert js("Insights.snapshot(db,L.day()).total===16.18"),js("db.valuationDays")
+    assert js("document.querySelector('[data-projected]').textContent===money(L.totals(m).projected)")
     js("document.querySelector('#entry').blur();window.scrollTo(0,0)")
     snap('home')
+    tap('subs')
+    snap('subs')
+    js('backAction()')
+    tap('tab','settings')
+    snap('settings')
+    tap('tab','home')
     tap('valuation')
     snap('valuation')
     tap('portfolio')
@@ -88,6 +95,12 @@ def run(b,assets,width,tone):
     tap('assets')
     snap('assets')
     assert '过期快照' not in p.inner_text('body') and '余额宝合计 ¥660.00' in p.inner_text('body')
+    p.locator('.balanceTotal').scroll_into_view_if_needed()
+    snap('assets','Balances')
+    tap('sheet')
+    expect('sheet')
+    tap('sheetBack')
+    expect('assets')
     tap('portfolio','1')
     assert p.locator('.held').count()==2
     tap('allHoldings')
@@ -97,19 +110,110 @@ def run(b,assets,width,tone):
     tap('tab','home')
     tap('dueList')
     snap('repay')
+    def check_dues():
+        assert js("""()=>{
+          const rows=[...document.querySelectorAll('.list .dueItem')];
+          return rows.length===3 && rows.every((r,i)=>getComputedStyle(r).borderTopWidth===(i?'1px':'0px')
+              && r.children[1].offsetLeft===rows[0].children[1].offsetLeft);
+        }""")
+    check_dues()
     tap('repayDetail','5')
     p.select_option('#repayMode','0')
     p.select_option('#repayDay','31')
     tap('saveRepay')
     expect('repay')
+    check_dues()
     assert js('db.repaymentDays.some(x=>x.day===31)')
     tap('repayDetail','5')
     tap('repayDraft')
     assert js("page==='edit'&&draft[0].target==='信用卡'&&draft[0].type==='还款'&&draft[0].amount===''")
     js("backAction();backAction();backAction()")
     expect('home')
+    assert p.locator('#toast').is_hidden()
+    # Large balances and mixed pending statuses. This ledger is entirely synthetic.
+    js("""()=>{
+      const order=sample().orders[0];
+      db={...sample(),cash:621340.12,demo:false,autoPrices:false,
+          friends:[{id:'one',person:'小夏',title:'分摊',remain:3200.25},
+                   {id:'two',person:'小冬',title:'代购',remain:-210.17}],
+          orders:[{...order,gross:50,net:49.70,fee:.30,shipped:L.day()+'T12:00:00'},
+             {...order,id:'2'.repeat(19),gross:12000,net:11928,fee:72,status:'待发货'}]};
+      m=L.replay(db);range=Period.empty();term='';homeText='';basisMode='收付实现';goto('home')
+    }""")
+    def check_total():
+        assert p.inner_text('[data-projected]')=='¥636,307.90'
+    assert p.inner_text('#homeNet')=='¥624,330.20'
+    assert js("Array.from(document.querySelectorAll('.balanceCell strong')).every(e=>e.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(e).lineHeight)))")
+    snap('home','Expected')
+    check_total()
+    tap('worth')
+    snap('worth')
+    check_total()
+    assert all(n in p.inner_text('body') for n in ('624,379.90','+¥3,200.25','−¥210.17','¥11,977.70','¥11,928.00'))
+    tap('back')
+    tap('openPeers')
+    snap('friends')
+    assert '+¥2,990.08' in p.inner_text('.peerSummary')
+    check_total()
+    tap('worth')
+    js('backAction()')
+    expect('friends')
+    tap('sales')
+    snap('friends','Orders')
+    check_total()
+    js('backAction()')
+    expect('home')
+    tap('assets')
+    p.locator('.orderParts').scroll_into_view_if_needed()
+    snap('assets','Expected')
+    check_total()
+    tap('openPeers')
+    assert p.locator('.peerSummary').count()==1
+    js('backAction()')
+    expect('assets')
+    tap('sales')
+    assert p.locator('.xyRow').count()==2
+    js('backAction()')
+    expect('assets')
+    tap('tab','home')
+    tap('homeHistory')
+    snap('history','Empty')
+    assert p.locator('[data-act=reset]').count()==1 and p.locator('.expandCats').count()==0
+    assert js("""()=>{
+      const clear=document.querySelector('.clearFilters'),h=document.querySelector('.resultsHead');
+      return h.contains(clear)&&clear.offsetHeight>=40&&clear.offsetWidth<100&&h.innerText.split(L.day()).length===2
+    }""")
+    p.locator('.noFlows [data-act="flowBasis"]').click()
+    snap('history','Accrual')
+    assert '¥49.70' in p.inner_text('.figures') and p.locator('[data-act=xyFocus]').count()==1
+    tap('reset')
+    assert js("basisMode==='权责发生' && range.preset==='全部' && !term")
+    assert p.locator('[data-act=reset]').count()==0
+    p.fill('#search','没有这个备注')
+    assert p.locator('.clearFilters').count()==1
+    tap('reset')
+    tap('filters')
+    snap('history','Filter')
+    assert js("document.querySelectorAll('[data-act=reset]').length===1")
+    p.select_option('#f_account','支付宝余额')
+    tap('applyRange')
+    assert p.locator('[data-act=reset]').count()==1
+    tap('reset')
+    assert js("range.account==='' && term==='' && saves===3")
+    tap('tab','home')
+    assert '含闲鱼待收' in p.inner_text('#cashFlow')
+    # Moving the receivable to cash at its expected amount must not increase the forecast.
+    js("""()=>{
+       const order=m.orders.find(o=>o.status==='已发货');
+       const row={type:'闲鱼到账',order:order.id,account:order.account,amount:order.net,ccy:'CNY',date:L.day(),memo:order.title};
+       db.batches.push(L.preview(db,[row],'paid-in-test').batch);m=L.replay(db);
+       goto('home')
+    }""")
+    check_total()
+    assert js("m.orders.length===1 && L.totals(m).shipped===0")
+    assert p.inner_text('#homeNet')=='¥624,379.90'
     assert not errors,errors
-    print('PASS: home, debt preview, weekly range, quote attribution, inventory and navigation',width,tone)
+    print('PASS: totals, filters, debt dividers, periods, quotes, holdings and navigation',width,tone)
     p.close()
 
 if __name__=='__main__':

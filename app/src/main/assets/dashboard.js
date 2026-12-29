@@ -17,7 +17,8 @@ const Dashboard=(()=>{
      ['今天','本周'].map((k,i)=>'<button type="button" data-act="homePeriod" data-id="'+k+'" aria-pressed="'+(k===period)+'">'+(i?k:'今日')+'</button>').join('')+'</div></div>';
    const cells='<span class="flowPair"><span><small>'+ic('in')+'收入</small><b class="num positive">'+money(inc)+'</b></span>'+
     '<span><small>'+ic('out')+'支出</small><b class="num">'+money(out)+'</b></span></span>';
-   const footer='<span class="flowFoot"><small>'+(week?short(f.start)+' – '+short(f.end)+' · ':'')+basisMode+(missing?' · '+missing+' 待核':'')+
+   const pending=result.rows.some(([r])=>r.pending);
+   const footer='<span class="flowFoot"><small>'+(week?short(f.start)+' – '+short(f.end)+' · ':'')+basisMode+(pending?' · 含闲鱼待收':'')+(missing?' · '+missing+' 待核':'')+
     '</small><span>结余 '+delta(net)+'</span>'+ic('next')+'</span>';
    return '<section id="cashFlow" data-ledger-day="'+L.day()+'" class="card cashFlow">'+heading+btn('homeHistory',cells+footer,'flowRead')+'</section>';
  }
@@ -44,7 +45,7 @@ const Dashboard=(()=>{
    const without=m.accounts.map((a,i)=>({a,i})).filter(x=>x.a.debt&&x.a.b<=0);
    return head('还款日')+title('待还余额','<small>按还款日排序</small>')+
      (rows.length?list(rows.map(dueRow).join('')):empty('暂无待还余额'))+
-     '<p class="hint">余额包含未出账消费，本期应还以账单为准。</p>'+
+     '<p class="hint">含未出账消费，本期应还以账单为准。</p>'+
      (without.length?title('已还清')+list(without.map(x=>action('repayDetail',esc(x.a.n),'设置还款日',x.i)).join('')):'');
  }
  function repayDetail(){
@@ -72,6 +73,47 @@ const Dashboard=(()=>{
    const rules=(db.repaymentDays||[]).filter(r=>r.name!==name);
    persist({...db,repaymentDays:[...rules,{name,day,due}]});
    goto(Navigation.previous('home'));toast('已保存还款日');
+ }
+ // Read from the same replay as the ledger. Settled amounts already moved to accounts.
+ const peerNet=t=>L.round(t.due-t.owed);
+ const outstanding=t=>L.round(t.orders-t.shipped);
+ function balances(t){
+   return '<div class="balancePair">'+
+    btn('assets','<small>净资产（含往来）'+ic('next')+'</small><strong class="num" id="homeNet">'+money(t.net)+'</strong>','balanceCell')+
+    btn('sales','<small>闲鱼待收 · '+m.orders.length+' 笔'+ic('next')+'</small><strong class="num">'+money(t.orders)+'</strong>','balanceCell')+'</div>';
+ }
+ function projection(t){
+   return btn('worth','<span class="flex">预计净资产<small>含全部闲鱼待收</small></span>'+
+     '<strong class="num wrap" data-projected>'+money(t.projected)+'</strong>'+ic('next'),'projection');
+ }
+ function peerLink(t){
+   return btn('openPeers','<span class="flex">朋友往来净额</span><b class="num wrap">'+signed(peerNet(t))+'</b>'+ic('next'),'peerLink');
+ }
+ function friends(t){
+   return '<section class="card peerSummary"><div class="flowPair">'+
+    '<span><small>朋友应收</small><b class="num positive">'+money(t.due)+'</b></span>'+
+    '<span><small>朋友应付</small><b class="num negative">'+money(t.owed)+'</b></span></div>'+
+    '<div class="peerBalance"><span>往来净额<small>已计入净资产</small></span>'+delta(peerNet(t))+'</div>'+
+    projection(t)+'</section>';
+ }
+ function orderParts(t){
+   return slot('已发货待收',num(t.shipped))+slot('待发货',num(outstanding(t)));
+ }
+ function expected(t){
+   return title('闲鱼待收',btn('sales','查看订单'+ic('next')))+
+     '<section class="list orderParts">'+orderParts(t)+slot('扣费后合计',num(t.orders))+projection(t)+'</section>';
+ }
+ function worth(){
+   const t=L.totals(m);
+   return head('净资产明细')+
+    '<section class="ticket"><div class="ticketTop"><small>预计净资产</small><div class="total wrap" data-projected>'+money(t.projected)+'</div></div>'+
+    '<div class="ticketBody worthBase">'+slot('净资产（含往来）',num(t.net))+slot('全部闲鱼待收',signed(t.orders))+'</div></section>'+
+    title('净资产（含往来）')+list(slot('账户净额',num(t.cash))+slot('朋友应收',signed(t.due))+slot('朋友应付',signed(-t.owed))+
+      slot('当前净资产',num(t.net)))+
+    '<p class="hint">账户净额含持仓估值，已扣信用账户欠款。</p>'+
+    title('闲鱼待收')+list(orderParts(t)+slot('扣费后合计',num(t.orders)))+
+    (outstanding(t)&&t.shipped?'<div class="partialValue">净资产＋已发货待收<span class="num wrap">'+money(t.earned)+'</span></div>':'')+
+    '<p class="hint">预计净资产按全部订单收款后计算。待收已扣平台费，未扣后续成本。</p>';
  }
  function movement(){
    const s=I.snapshot(db,L.day());
@@ -139,6 +181,9 @@ const Dashboard=(()=>{
    if(e.target.id==='changeDay'){selectedDay=e.target.value===L.day()?'':e.target.value;goto('valuation',false)}
  });
  function refreshHome(){
+   const t=L.totals(m);
+   const n=$('#homeNet');if(n)n.textContent=money(t.net);
+   const projected=$('[data-projected]');if(projected)projected.textContent=money(t.projected);
    const x=$('.dailyMove');if(x)x.outerHTML=movement();
  }
  function rollover(){
@@ -170,6 +215,8 @@ const Dashboard=(()=>{
     case 'homeHistory':
       range={...Period.empty(),...Period.dates(period,L.day())};
       term='';rangeOpen=false;limit=50;showCategoryTotals=false;goto('history',true,false,true);break;
+    case 'worth':goto('worth');break;
+    case 'openPeers':mode='friends';goto('friends',true,false,true);break;
     case 'portfolio':group=d===''?-1:+d;goto('portfolio');break;
     case 'allHoldings':group=-1;goto('portfolio');break;
     case 'valuation':selectedDay='';goto('valuation');break;
@@ -184,5 +231,6 @@ const Dashboard=(()=>{
    }
    return true;
  }
- return {flow,reminders,repay,repayDetail,ruleLink,movement,units,assets,portfolio,valuation,refreshHome,rollover,act};
+ return {flow,reminders,repay,repayDetail,ruleLink,movement,units,assets,portfolio,valuation,refreshHome,rollover,act,
+   balances,projection,friends,peerLink,expected,worth};
 })();

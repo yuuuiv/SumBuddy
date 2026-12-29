@@ -45,7 +45,8 @@ const SheetUI=(()=>{
      delta=title('确认后的手机账本')+list(balances.join('')+
        slot('净资产变化',signed(L.round(total.net-prior.net)))+
        slot('朋友应收',num(total.due))+slot('朋友应付',num(total.owed))+
-       slot('闲鱼待收',num(total.orders)));
+       slot('闲鱼待收',num(total.orders))+
+       slot('预计净资产',num(total.projected)));
    }
    let amountSummary='';
    if(!onlySubs&&!conflicts.length&&up.length){

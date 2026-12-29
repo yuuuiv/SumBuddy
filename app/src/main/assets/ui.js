@@ -33,7 +33,11 @@ const list=s=>`<div class="list">${s}</div>`;
 const action=(a,b,c,i,k='next')=>btn(a,`<span class="flex wrap"><strong>${b}</strong><small>${c}</small></span>${ic(k)}`,'item',i);
 const rowActions=(back,go,text)=>`<div class="bar">${btn(back,'返回','soft')}${btn(go,text,'primary')}</div>`;
 const dt=s=>s===L.day()?'今天':s===L.day(-1)?'昨天':esc(s);
-function toast(s){const el=$('#toast');clearTimeout(timer);el.hidden=!s;el.textContent=s;if(s)Motion.toast(el);timer=setTimeout(()=>el.hidden=true,3800)}
+function toast(s){
+ const el=$('#toast');clearTimeout(timer);el.hidden=!s;el.textContent=s;
+ if(!s)return;
+ Motion.toast(el);timer=setTimeout(()=>el.hidden=true,s.length<=12?2000:3800);
+}
 const pages=[['home','pen','记账'],['history','list','流水'],['friends','peers','往来'],['assets','asset','资产'],['settings','set','设置']];
 // Navigation state never enters the ledger. Cache positions, not form data.
 const Navigation=(()=>{
@@ -76,11 +80,12 @@ function goto(p,top=true,tabClick=false,forward=false){
  if(!db&&!['unlock','historyCode','import','restore','localForm','localReview'].includes(p))p='unlock';
  const point=Navigation.enter(p,tabClick,forward);
  const prior=Motion.capture(page,p);
+ if(p!==page&&!$('#toast').hidden)toast('');
  page=p;if(db&&!m)m=L.replay(db);
  const tab=pages.find(a=>a[0]===p);
  nav.innerHTML=tab?`<i class="navCursor" data-at="${pages.indexOf(tab)}" aria-hidden="true"></i>`+pages.map(([k,i,t])=>btn('tab',`<b>${ic(i)}</b>${t}`,k===p?'selected':'',k)).join(''):'';
  view.className=tab?'':'solo';
- let html=({home,bankCard,portfolio:Dashboard.portfolio,valuation:Dashboard.valuation,repay:Dashboard.repay,repayDetail:Dashboard.repayDetail,sheet:SheetUI.panel,sheetLink:SheetUI.panel,xyShip:Sales.shipment,xyChoose:Sales.choose,subs:SubUI.overview,subEditor:SubUI.editor,subPlan:SubUI.planReview,subPayment:SubUI.payment,subReceipt:SubUI.payReview,history:historyPage,friends,assets,settings,edit,review:preview,detail,unlock,restore,historyCode:Restore.entry,import:unlock,backup,export:outbox,undo,ai:inbox,quotes:LocalUI.pricePage,localForm:LocalUI.render,localReview:LocalUI.reviewLocal,mark:markPage,markPreview:markPage,categories:categorySettings,catEditor:editCategory,oneCat:singleCategory,oldCats:recommendPage,leave})[p]();
+ let html=({home,bankCard,worth:Dashboard.worth,portfolio:Dashboard.portfolio,valuation:Dashboard.valuation,repay:Dashboard.repay,repayDetail:Dashboard.repayDetail,sheet:SheetUI.panel,sheetLink:SheetUI.panel,xyShip:Sales.shipment,xyChoose:Sales.choose,subs:SubUI.overview,subEditor:SubUI.editor,subPlan:SubUI.planReview,subPayment:SubUI.payment,subReceipt:SubUI.payReview,history:historyPage,friends,assets,settings,edit,review:preview,detail,unlock,restore,historyCode:Restore.entry,import:unlock,backup,export:outbox,undo,ai:inbox,quotes:LocalUI.pricePage,localForm:LocalUI.render,localReview:LocalUI.reviewLocal,mark:markPage,markPreview:markPage,categories:categorySettings,catEditor:editCategory,oneCat:singleCategory,oldCats:recommendPage,leave})[p]();
  if(tab){
    const count=pending.length;
    html=`<header>${p==='home'?brand:`<h1>${tab[2]}</h1>`}${count?btn('read','待看草稿 '+count+ic('next'),'pill'):db.demo?'<span class="pill">演示账本</span>':seal}</header>`+html;
@@ -144,9 +149,9 @@ function home(){
  <textarea rows="1" id="entry" class="entry" aria-label="描述这笔收支" maxlength="22000" placeholder="午饭 32 元，用微信支付">${esc(homeText)}</textarea></div>
  <div class="capture">${btn('pic',ic('img')+'选截图')}${btn('manual',ic('pen')+'手动填单')}${btn('parse','生成预览 '+ic('next'),'primary')}</div></div>
  <div class="card wealthHome">
- ${btn('assets',`<span class="flex"><small>净资产（含往来）</small><strong class="num" id="homeNet">${money(t.net)}</strong></span><span><small>闲鱼待收</small><b class="num">${money(t.orders)}</b></span>${ic('next')}`,'bigbtn')}
+ ${Dashboard.balances(t)}${Dashboard.projection(t)}
  ${Dashboard.movement()}</div>
- <div class="xyHome">${btn('sales',ic('box')+'闲鱼 · '+m.orders.length+' 待收','soft')}${SheetUI.enabled()&&!db.demo?btn('sheet',ic('move')+'同步表格','soft'):''}</div>
+ <div class="xyHome">${btn('openPeers',ic('peers')+'朋友往来','soft')}${SheetUI.enabled()&&!db.demo?btn('sheet',ic('move')+'同步表格','soft'):''}</div>
  ${SubUI.summary()}${Dashboard.reminders()}
  ${title('最近流水',btn('history','全部 '+ic('next')))}
  ${list(m.history.slice(-5).reverse().map((r,i)=>item(r,m.history.length-i-1)).join('')||empty('还没有流水'))}`;
@@ -160,16 +165,26 @@ const bases=['收付实现','权责发生'];
 function basisBar(selected,entry=false){
  return `<div class="picker basisBar" role="group" aria-label="记账口径"><i aria-hidden="true" class="basisThumb" data-at="${selected===bases[1]?1:0}"></i>${bases.map(b=>`<button type="button" class="${selected===b?'selected':''}" data-act="${entry?'draftBasis':'flowBasis'}" data-id="${b}" aria-pressed="${selected===b}">${b}</button>`).join('')}</div>`;
 }
-function rangeName(){return !range.start&&!range.end?'全部日期':(range.start||'最早')+' 至 '+(range.end||'今天')}
+function rangeName(){
+ if(range.start===range.end)return range.start||'全部日期';
+ return (range.start||'最早')+' 至 '+(range.end||'今天');
+}
 function historyRows(){
  const accrual=basisMode==='权责发生';
  const result=Period.run(Period.project(db,m,basisMode),db.history.length,range,term);
  const {rows,inc,out,net,neutral,missing}=result;
- const summary=`<section class="summary"><div class="spread"><span>${rangeName()}</span><span>${rows.length} 笔</span></div><div class="figures">
+ const filtered=term.trim()||range.start||range.end||['category','type','account','ccy','flow','origin','min','max'].some(k=>range[k]);
+ const clear=filtered&&!rangeOpen?btn('reset',ic('x')+'清除筛选','clearFilters'):'';
+ const summary=`<section class="summary flowSummary"><div class="resultsHead"><span>${rangeName()} · ${rows.length} 笔</span>${clear}</div><div class="figures">
  <div>收入<b class="positive">${money(inc)}</b></div><div>支出<b>${money(out)}</b></div><div>结余<b>${signed(net)}</b></div></div>
- <details class="how"><summary>人民币个人收支${neutral?'，另有 '+neutral+' 笔不计收支':''}${missing?'，'+missing+' 笔待核对':''}</summary>${accrual?'应收应付按发生日计入，后续结算不重复计算。闲鱼按发货日计净额，到账后按实收修正。缺发货日的待收只列在全部日期，已到账的沿用到账日。':'按实际收付款日期计算，未结应收应付和闲鱼待收不计入。'}分摊只算自己的份额，退款计入流入，内部转账、还款与结清本金不计收支。日期含首尾两天。</details>${categoryStats(result)}</section>`;
+ <details class="how"><summary>人民币个人收支${neutral?'，另有 '+neutral+' 笔不计收支':''}${missing?'，'+missing+' 笔待核对':''}</summary>${accrual?'应收应付按发生日计入，后续结算不重复计算。闲鱼按发货日计净额，到账后按实收修正。缺发货日的待收只列在全部日期，已到账的沿用到账日。':'按实际收付款日期计算，未结应收应付和闲鱼待收不计入。'}分摊只算自己的份额，退款计入流入，内部转账、还款与结清本金不计收支。日期含首尾两天。</details>${rows.length?categoryStats(result):''}</section>`;
+ if(!rows.length){
+   const other=!accrual&&filtered&&Period.run(Period.project(db,m,'权责发生'),db.history.length,range,term);
+   const switchBasis=other&&other.rows.length?btn('flowBasis','查看权责发生的 '+other.rows.length+' 笔'+ic('next'),'link','权责发生'):'';
+   return summary+'<div class="noFlows">'+ic('list')+'<span>'+(switchBasis?'暂无实际收付款':filtered?'没有匹配的流水':'暂无流水')+'</span>'+switchBasis+'</div>';
+ }
  let last=null;
- return summary+list(rows.slice(0,limit).map(([r,i])=>{const x=r.date===last?'':`<div class="dateLine">${esc(r.date||'发货日期待核实')}</div>`;last=r.date;return x+item(r,i,true)}).join('')||empty('这段时间没有匹配的流水')+btn('reset','清除筛选','soft full'))+(rows.length>limit?btn('more','再看 50 笔','soft full mt'):'');
+ return summary+list(rows.slice(0,limit).map(([r,i])=>{const x=r.date===last?'':`<div class="dateLine">${esc(r.date||'发货日期待核实')}</div>`;last=r.date;return x+item(r,i,true)}).join(''))+(rows.length>limit?btn('more','再看 50 笔','soft full mt'):'');
 }
 const distinct=a=>[...new Set(a.filter(Boolean))];
 function historyPage(){
@@ -188,7 +203,7 @@ function historyPage(){
  return basisBar(basisMode)+`<div class="row tools"><input type="search" aria-label="搜索流水" placeholder="搜索金额、账户、订单或备注" id="search" value="${esc(term)}"><button type="button" class="filterControl${rangeOpen||summary.length?' engaged':''}" data-act="filters" aria-expanded="${rangeOpen}">${ic('funnel')}<span>${rangeOpen?'收起':'筛选'}</span>${summary.length?'<b>'+summary.length+'</b>':''}</button></div>
  <div class="dates">${choices.slice(0,3).map(t=>btn('period',t,range.preset===t?'selected':'',t)).join('')}${btn('filters','自选日期',range.preset==='自选'?'selected':'')}</div>
  ${rangeOpen?'<div class="dates">'+choices.slice(3).map(t=>btn('period',t,range.preset===t?'selected':'',t)).join('')+'</div>':''}
- ${advanced}${summary.length?'<div class="spread hint"><span class="wrap">'+esc(summary.join('、')||range.preset)+'</span>'+btn('reset','清除筛选')+'</div>':''}
+ ${advanced}${summary.length?'<div class="hint wrap">'+esc(summary.join('、'))+'</div>':''}
  <div id="matches">${historyRows()}</div>`;
 }
 function detail(){
@@ -204,20 +219,26 @@ function undo(){
 function friends(){
  const t=L.totals(m),f=mode==='friends';
  const names=[...new Set(m.friends.map(v=>v.person))];
- const header=`<div class="picker">${btn('peers','朋友往来',f?'selected':'')}${btn('sales','闲鱼待收 '+m.orders.length,!f?'selected':'')}</div>`;
+ const header=`<div class="picker basisBar" role="group" aria-label="往来类型"><i aria-hidden="true" class="basisThumb" data-at="${f?0:1}"></i>
+ <button type="button" data-act="peers" class="${f?'selected':''}" aria-pressed="${f}">朋友往来</button>
+ <button type="button" data-act="sales" class="${f?'':'selected'}" aria-pressed="${!f}">闲鱼待收 · ${m.orders.length}</button></div>`;
  if(!f)return header+Sales.panel();
- return header+`<div class="card two"><div><small>朋友应收</small><h2 class="positive">${money(t.due)}</h2></div><div><small>还需付给朋友</small><h2 class="negative">${money(t.owed)}</h2></div></div><p class="hint">汇总按人民币显示。点项目登记实际收付款，支持分次结算。</p>`+title('未结项目',btn('local-friend',ic('plus')+'登记往来'))+
+ return header+Dashboard.friends(t)+title('未结往来',btn('local-friend',ic('plus')+'登记往来'))+
  (names.map(n=>{
    const rows=m.friends.map((f,i)=>[f,i]).filter(([o])=>o.person===n);
    const sum=L.round(rows.reduce((a,[f])=>a+f.remain,0));
-   return title(esc(n),`<b class="small">${sum>=0?'净收':'净付'} ${money(Math.abs(sum))}</b>`)+list(rows.map(([o,i])=>btn('friend',`<span class="flex wrap">${esc(o.title)}${o.basis?'<small>'+esc(o.basis)+'</small>':''}</span><span class="money ${o.remain>0?'positive':'negative'}">${o.remain>0?'收':'付'} ${money(L.payable(o,o.ccy),o.ccy)}${o.ccy&&o.ccy!=='CNY'?'<small>折合 '+money(Math.abs(o.remain))+'</small>':''}</span>${ic('next')}`,'item',i)).join(''));
+   const net=rows.length>1?`<small>${sum>=0?'净收':'净付'} ${money(Math.abs(sum))}</small>`:'';
+   const heading=`<div class="peerName"><strong class="wrap">${esc(n)}</strong>${net}</div>`;
+   return list(heading+rows.map(([o,i])=>btn('friend',`<span class="flex wrap">${esc(o.title)}${o.basis?'<small>'+esc(o.basis)+'</small>':''}</span><span class="money ${o.remain>0?'positive':'negative'}">${o.remain>0?'收':'付'} ${money(L.payable(o,o.ccy),o.ccy)}${o.ccy&&o.ccy!=='CNY'?'<small>折合 '+money(Math.abs(o.remain))+'</small>':''}</span>${ic('next')}`,'item',i)).join(''));
  }).join('')||empty('没有未结往来'));
 }
 function checkBalances(){
  const rows=['支付宝余额','余额宝可用','余额宝攒着'].map(name=>m.accounts.find(a=>a.n===name&&a.ccy==='CNY'&&!a.debt));
  if(!rows[1]&&!rows[2])return '';
  const total=rows[1]&&rows[2]?'<small>余额宝合计 '+money(L.round(rows[1].b+rows[2].b))+'</small>':'';
- return title('支付宝与余额宝',total)+list(rows.filter(Boolean).map(a=>accountRow(a,m.accounts.indexOf(a))).join(''));
+ const reconcile=SheetUI.enabled()&&!db.demo&&db.sheet14?btn('sheet','核对表格'+ic('next')):'';
+ return title('支付宝与余额宝',reconcile)+list(rows.filter(Boolean).map(a=>accountRow(a,m.accounts.indexOf(a))).join('')+
+   (total?'<div class="balanceTotal">'+total+'</div>':''));
 }
 let bankIndex=-1;
 function cardNumber(a){
@@ -253,10 +274,8 @@ function saveCard(){
 function assets(){
  const t=L.totals(m);
  return `<div class="ticket"><div class="ticketTop"><small>净资产 · 含朋友往来</small><div class="total">${money(t.net)}</div><small>${Pricing.summary()}</small></div>
- <div class="ticketBody">${slot('收付口径',num(t.cash))}${slot('加　朋友应收',signed(t.due))}${slot('减　需付给朋友',signed(-t.owed))}</div></div>`+
- `<div class="localTop">${btn('local-account',ic('plus')+'添加账户','soft')}${btn('quotes',ic('asset')+'估值与汇率','primary')}</div>`+Dashboard.assets()+checkBalances()+title('闲鱼待收')+
- list(slot('全部订单扣费后',num(t.orders))+slot('其中已发货',num(t.shipped)))+
- (t.shipped?'<details class="how"><summary>已发货部分履约后的估算</summary>仅计已发货待收时为 '+money(t.earned)+'。收付口径已扣信用账户欠款，待收扣平台费，未扣后续成本。</details>':'')+
+ <div class="ticketBody worthBase">${slot('账户净额',num(t.cash))}${Dashboard.peerLink(t)}</div></div>`+
+ `<div class="localTop">${btn('local-account',ic('plus')+'添加账户','soft')}${btn('quotes',ic('asset')+'估值与汇率','primary')}</div>`+Dashboard.assets()+checkBalances()+Dashboard.expected(t)+
  title('记账账户',`<small>${m.accounts.length} 个</small>`)+list(m.accounts.map(accountRow).join(''));
 }
 
@@ -346,7 +365,7 @@ function markPage(){
  return head('手动核对市值')+`<div class="card"><h2>${esc(p.product)}</h2>${slot('上次持仓金额',num(p.value,p.ccy))}${markDraft?slot('新持仓金额',num(markDraft.value,p.ccy))+slot('估值变动',signed(L.round(markDraft.value-p.value),p.ccy))+slot('估值日',esc(markDraft.date)):`<label>持仓金额（${esc(p.ccy)}）<input inputmode="decimal" id="markInput" placeholder="原币总金额"></label><label>估值日<input type="date" id="markDate" value="${L.day()}" max="${L.day()}"></label>`}</div>`+note('填写持仓总市值。只改估值，不计收支。若有买入、卖出或分红请另行核对，避免重复计入。')+(markDraft?rowActions('editMark','confirmMark','确认更新'):btn('previewMark','预览变动','primary full mt'));
 }
 let versionState='',availableTag='';
-const currentVersion=()=>typeof App.version==='function'?App.version():'1.7.0';
+const currentVersion=()=>typeof App.version==='function'?App.version():'1.7.1';
 function updatePanel(){
  if(typeof App.updatePage!=='function')return '';
  const v=esc(currentVersion());
@@ -569,7 +588,10 @@ function act(a,d,button=null){
    }))throw Error('该组已有流水同步到表格，请先核对原表');
    persist(Subscriptions.undo(db));goto(Navigation.previous('history',['detail']));toast('已撤回，相关余额已恢复');return;
  }
- case 'peers':case 'sales':mode=a==='peers'?'friends':'sales';return goto('friends');
+ case 'peers':case 'sales':
+   mode=a==='peers'?'friends':'sales';
+   if(page!=='friends'&&a==='sales')Sales.restoreLocation({filter:'全部',query:''});
+   return goto('friends',true,false,page!=='friends');
  case 'friend':{
    const f=m.friends[+d];return start([{type:f.remain>0?'往来收款':'往来付款',target:f.id,ccy:f.paidInCny?'CNY':f.ccy||'CNY',amount:L.payable(f,f.paidInCny?'CNY':f.ccy),memo:f.title}]);
  }

@@ -5,13 +5,11 @@ const Pricing=(()=>{
  let until=0,active=null,waiting=null,report=null,message='',basis=null;
  const enabled=()=>!!db&&!db.demo&&SheetUI.enabled()&&typeof App.quotes==='function';
  const hasData=()=>{const q=Market.request(db);return !!(q.symbols||q.disclosures||q.currencies.length)};
- const safe=()=>!document.hidden&&['home','quotes','assets','portfolio','valuation'].includes(page)&&!working;
+ const safe=()=>!document.hidden&&['home','quotes','assets','portfolio','valuation','worth'].includes(page)&&!working;
  function updateView(){
-  if(page==='home'){
-   const n=$('#homeNet');
-   if(n)n.textContent=money(L.totals(m).net);
+  if(page==='home'||page==='friends'){
    Dashboard.refreshHome();
-  }else if(['quotes','assets','portfolio','valuation'].includes(page)){
+  }else if(['quotes','assets','portfolio','valuation','worth'].includes(page)){
    const opened=Array.from(view.querySelectorAll('details'),el=>el.open);
    goto(page,false);
    view.querySelectorAll('details').forEach((el,i)=>{if(opened[i])el.open=true});

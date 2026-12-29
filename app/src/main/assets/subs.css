@@ -12,7 +12,7 @@
 .subRange.picker button,.subTabs.picker button{padding:5px 2px;font-size:13px;line-height:1.3}
 .subForecast .spread strong{font-size:14px}
 .subSum{display:flex;gap:2px 18px;flex-wrap:wrap;font-size:20px;color:var(--blue);margin-top:5px;overflow-wrap:anywhere}
-.subForecast summary{font-size:14px;line-height:48px;color:var(--blue);cursor:pointer}
+.subForecast summary{font-size:14px;line-height:1.5;color:var(--blue)}
 .subForecast .hint{margin:5px 0 0}
 .subRow{border-bottom:1px solid var(--line)}
 .subRow:last-child,.subRow .item{border:0}
@@ -28,7 +28,7 @@
 .patchRows .fund{display:block}
 @media(max-width:350px){.subForecast .spread{flex-wrap:wrap;gap:1px}.subRow .subEnd b{font-size:14px}.subWhen{font-size:12px}.subTabs.picker button,.subRange.picker button{font-size:12px}}
 
-.subBasis summary{font-size:13px;line-height:48px;color:var(--blue);cursor:pointer}
+.subBasis summary{font-size:13px;line-height:1.5;color:var(--blue)}
 .subBasis{margin:-6px 0 0}
 .subTry{border-top:1px solid var(--line);margin-top:4px}
 .subTry .hint{margin-top:0}

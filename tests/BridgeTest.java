@@ -16,7 +16,7 @@ final class BridgeTest {
         ok(!ReleaseCheck.newer("v1.9.0","1.10.0"));
         ok(!ReleaseCheck.newer("v1.6.0","1.6.0"));
         ok(!ReleaseCheck.newer("v1.7.0-beta","1.6.0"));
-        String tag="v1.7.0",link="https://github.com/"+ReleaseCheck.REPO+"/releases/download/"+tag+"/"+ReleaseCheck.ASSET;
+        String tag="v1.7.1",link="https://github.com/"+ReleaseCheck.REPO+"/releases/download/"+tag+"/"+ReleaseCheck.ASSET;
         JSONObject file=new JSONObject().put("name",ReleaseCheck.ASSET).put("size",15).put("state","uploaded").put("browser_download_url",link);
         JSONObject response=new JSONObject().put("tag_name",tag).put("draft",false).put("prerelease",false).put("assets",new JSONArray().put(file));
         ok(ReleaseCheck.parse(response).equals(tag));
@@ -90,7 +90,7 @@ final class BridgeTest {
         cells.getJSONObject(17).put("note","reserved");SheetRequestsTest.refused(ops,grid);
         cells.getJSONObject(17).remove("note");cells.getJSONObject(0).put("userEnteredValue",new JSONObject().put("formulaValue","=\"\""));
         SheetRequestsTest.refused(ops,grid);
-        if(args.length>0)ok(ReleaseCheck.parse(new JSONObject(java.nio.file.Files.readString(java.nio.file.Path.of(args[0])))).equals("v1.7.0"));
+        if(args.length>0)ok(ReleaseCheck.parse(new JSONObject(java.nio.file.Files.readString(java.nio.file.Path.of(args[0])))).equals("v1.7.1"));
         System.out.println("PASS: pinned release source, version ordering, link validation, exact friend and payment columns, wrong directions, unsafe rows, hidden formulas and notes");
     }
 }

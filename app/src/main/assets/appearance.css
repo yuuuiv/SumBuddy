@@ -4,13 +4,15 @@
 :root[data-tone=c]{color-scheme:dark;--sheet:#202934;--ink:#f3f3ec;--muted:#b4bfca;--line:#364351;--paper:#141b23;--blue:#ffc88e;--tint:#443932;--green:#78dbc0;--red:#ffa58f;--secondary:#ffdbb8;--cardTone:#343d4b;--cardInk:#ffce9b;--cta:#24242c;--up:#183d38;--dn:#483334;--field:#2a3441}
 
 nav,.card,.list,.summary,.capture,.ticketBody{background:var(--sheet);border-color:var(--line)}
-.ticket{background:var(--cardTone);color:var(--cardInk);box-shadow:none;border-radius:16px}
+.ticket{background:transparent;color:var(--cardInk);box-shadow:none;border-radius:16px}
+.ticketTop{background:var(--cardTone)}
 .ticketTop p,.ticketTop small,.blot .entry::placeholder{color:var(--secondary)}.ticketTop h2{letter-spacing:.5px}.blot small{font-family:var(--num);font-size:14px;font-weight:500}
 .tear{background:linear-gradient(to bottom,var(--cardTone) 49%,var(--sheet) 50%)}.ticketBody{border-radius:0}
 .brand svg,.primary,.picker button.selected{color:var(--cta);background:var(--blue)}
 .picker button, .pill,.icon{color:var(--blue);background:var(--tint);font-family:inherit}
 .icon.out{color:var(--red);background:var(--dn)}.icon.in{color:var(--green);background:var(--up)}
 nav button{color:var(--muted)}.item,.slot,.dateLine{border-color:var(--line)}
+.ticketBody .slot:last-child,.card .item:last-child,details .slot:last-child{border-bottom:0}
 .item strong{font-size:15px;line-height:1.5;font-weight:550}
 .item small,.pill{font-size:12px}.item .money{font:600 16px var(--num);letter-spacing:0;font-variant-numeric:tabular-nums}
 .item .money small{font-family:"Microsoft YaHei",sans-serif}

@@ -17,7 +17,9 @@ const Sales=(()=>{
    }).join('')||empty('没有匹配的订单');
  }
  function panel(){
-    return `<div class="card"><small>待收净额 · 暂不计入余额</small><div class="total">${money(L.totals(m).orders)}</div>
+    const t=L.totals(m);
+    return `<div class="card salesSummary"><small>闲鱼待收净额</small><div class="total">${money(t.orders)}</div>
+      ${Dashboard.projection(t)}
       <div class="two">${btn('local-order',ic('plus')+'登记订单','primary')}${btn('xyPic',ic('img')+'读订单截图','soft')}</div></div>
       <div class="xyTabs">${['全部','待发货','已发货','已到账'].map(s=>btn('xyFilter',s=== '全部'?'全部待收':s,s===filter?'soft':'link',s)).join('')}</div>
       <input type="search" maxlength="80" value="${esc(query)}" id="xyQuery" aria-label="查找订单" placeholder="搜索商品、订单号或尾号">

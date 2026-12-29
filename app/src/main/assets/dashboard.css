@@ -21,18 +21,50 @@
 .flowFoot span{max-width:62%;text-align:right}
 .flowFoot svg,.dueBox svg,.dailyMove svg,.portfolioRow svg{width:15px;height:17px;color:var(--muted)}
 .wealthHome.card,.dueBox.card{padding:0 14px;margin-top:10px}
-.wealthHome .bigbtn{padding:10px 0}
+.balancePair{display:grid;grid-template-columns:minmax(0,1.17fr) minmax(0,1fr);margin:13px 0}
+.balanceCell{display:block;min-width:0;text-align:left}
+.balanceCell+.balanceCell{border-left:1px solid var(--line);padding-left:14px}
+.balanceCell small{display:flex;align-items:center;gap:2px;font-size:12px}
+.balanceCell svg{width:13px;height:14px}
+.balanceCell strong{display:block;font-size:clamp(16px,5vw,22px);letter-spacing:-.35px;line-height:1.4;margin-top:3px;overflow-wrap:anywhere}
+.projection,.peerLink,.peerBalance,.partialValue{width:100%;display:flex;align-items:center;text-align:left;gap:6px;font-size:14px;font-weight:550}
+.projection{color:var(--blue);margin-bottom:10px;background:var(--tint);border-radius:11px;padding:9px 10px 9px 12px}
+.projection strong{font-size:clamp(16px,4.7vw,21px);max-width:58%;letter-spacing:-.25px;text-align:right}
+.projection small,.peerBalance small{display:block;font-size:12px;line-height:1.4}
+.projection svg,.peerLink svg{width:15px;height:17px}
+.worthBase{padding:2px 16px}
+.worthBase .slot:last-child,.orderParts .slot:last-of-type{border-bottom:0}
+.peerLink{min-height:50px;color:var(--blue)}
+.peerLink b{font-size:15px;max-width:56%;text-align:right}
+.peerSummary.card{padding:6px 14px 1px}
+.peerName{display:flex;gap:8px;align-items:baseline;justify-content:space-between;padding:12px 0 7px;font-size:15px}
+.peerName small{flex:none;font-variant-numeric:tabular-nums}
+.peerName+.item{padding-top:3px}
+.list+.list:has(>.peerName){margin-top:10px}
+.peerBalance,.partialValue{justify-content:space-between}
+.peerBalance{border-top:1px solid var(--line);padding:10px 0}
+.peerBalance b{font-size:17px;max-width:58%;text-align:right}
+.peerBalance small{display:inline;margin-left:7px}
+.partialValue{padding:12px 1px 0;color:var(--muted);font-size:13px}
+.partialValue .num{font-size:15px;color:var(--ink);font-weight:600}
+.balanceTotal{text-align:right;padding:11px 0}
+.orderParts .projection{margin:1px 0 14px}
+.salesSummary .projection{margin:8px 0 12px}
 .dailyMove,.dueHead,.dueItem{width:100%;font-size:14px;font-weight:500;text-align:left;min-height:43px}
-.dailyMove,.dueItem,.changeLine+.changeLine,.held+.held{border-top:1px solid var(--line)}
+.dueHead+.dailyMove,.dueItem+.dueItem,.dueHead+.dueItem,.changeLine+.changeLine,.held+.held{border-top:1px solid var(--line)}
+.wealthHome .projection{margin-bottom:3px}
+.wealthHome .dailyMove{min-height:44px}
 .trendIcon{display:inline-flex}
 .trendIcon svg{width:18px;height:18px;color:var(--blue)}
 .dailyMove b,.dueItem b,.dueHead strong.num,.held b,.changeLine b{font-size:15px;max-width:53%;text-align:right}
 .dueHead strong.flex{font-size:15px;text-align:left}
 .dueHead{font-size:15px;font-weight:600}
 .dueHead small{font-size:12px}
-.dueItem{padding:7px 0;gap:9px}
+.dueItem{padding:10px 0;gap:10px}
+.dueItem svg{width:15px;height:17px;color:var(--muted)}
+.dueItem b{margin-left:auto}
 .dueItem small{font-size:12px;display:block}
-.dueDate{padding:6px 7px;border-radius:8px;font:600 14px var(--num);font-variant-numeric:tabular-nums;background:var(--tint);color:var(--blue)}
+.dueDate{min-width:58px;text-align:center;padding:7px 6px;border-radius:8px;font-size:14px;font-weight:600;line-height:1.45;font-variant-numeric:tabular-nums;background:var(--tint);color:var(--blue)}
 .dueDate.negative{background:var(--dn);color:var(--red)}
 #repayOnce[hidden],#repayMonthly[hidden]{display:none}
 .portfolioRow svg{flex:none}
@@ -51,12 +83,38 @@
 #changeDay{font-size:14px;font-weight:600;margin:0;padding:6px 8px;width:auto;min-height:38px}
 .dates{flex-wrap:wrap}
 .dates button{white-space:nowrap;padding:0 3px}
+.flowSummary.summary{padding-top:5px}
+.resultsHead{display:flex;align-items:center;justify-content:space-between;min-height:40px;gap:6px;font-size:13px}
+.resultsHead>span{min-width:0;line-height:1.6;font-variant-numeric:tabular-nums;text-wrap:balance}
+.clearFilters{flex:none;gap:4px;color:var(--blue);font-weight:550;font-size:13px;min-height:42px}
+.clearFilters svg{width:14px;height:14px;stroke-width:2}
+.flowSummary .figures{margin-top:2px}
+.flowSummary .how summary{padding:5px 0 0;min-height:40px;color:var(--muted);font-weight:450}
+.flowSummary:has(.how:last-child:not([open])){padding-bottom:7px}
+.noFlows{color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:10px;padding:38px 0 22px;font-size:14px}
+.noFlows>svg{width:30px;height:30px;stroke-width:1.55}
+.noFlows .link{gap:3px;min-height:40px;font-size:13px}
+.conditions .two{row-gap:0}
+@media(min-width:320px) and (max-width:370px){
+ .conditions .two{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8px}
+ .conditions .dateText{font-size:12px;padding-left:4px}
+ .conditions label{font-size:12px}
+ .conditions input,.conditions select{font-size:14px;padding-inline:6px}
+ .conditions .bar{gap:6px}
+ .conditions .bar button{font-size:14px;padding-inline:4px}
+}
 @media(max-width:365px){
  .cashFlow.card,.wealthHome.card,.dueBox.card{padding-left:11px;padding-right:11px}
  .dailyMove,.dueItem{font-size:13px;gap:6px}
  .posTop .num,.held b,.posUnits,.dailyMove b,.dueItem b,.flowFoot b{font-size:13px}
  .flowFoot,.flowFoot small{font-size:11px;gap:3px}
  .dates button{font-size:13px}
+ .balanceCell+.balanceCell{padding-left:9px}
+ .balanceCell small{font-size:11px}
+ .resultsHead,.clearFilters{font-size:12px}
+ .projection{padding:8px;gap:3px}
+ .peerBalance small{display:block;margin:0}
+ .dueDate{font-size:13px;min-width:52px}
 }
 @media(prefers-reduced-motion:no-preference){
  .flowSwitch:before{transition:transform .32s cubic-bezier(.2,.8,.2,1)}

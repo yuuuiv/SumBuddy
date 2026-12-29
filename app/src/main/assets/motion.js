@@ -98,6 +98,7 @@ const Motion=(()=>{
      }else if(to==='subs'){
        reveal(view.querySelector(intent==='subTab'?'.list':'.subForecast'),0,7);
      }else if(['peers','sales'].includes(intent)){
+       if(state.basis)moveBasis(state);
        Array.from(view.children).slice(2,7).forEach((el,i)=>reveal(el,intent==='peers'?-15:15,0,i*20));
      }else if(intent==='theme'||intent==='autoTone'){
        play($('.themeChoice[aria-pressed=true]'),[{transform:'scale(.93)'},{transform:'scale(1.025)'},{transform:'none'}],330);

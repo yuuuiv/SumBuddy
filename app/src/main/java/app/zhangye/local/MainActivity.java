@@ -255,7 +255,7 @@ public final class MainActivity extends Activity {
             bitmap.getPixels(pixels,0,w,strip.left,strip.top,w,h);
             OrderStrip.enhance(pixels);
             Bitmap region=Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888);
-            Bitmap crop=h<68?Bitmap.createScaledBitmap(region,2*w,2*h,true):region;
+            Bitmap crop=(h<68||strip.payment&&w<=2200)?Bitmap.createScaledBitmap(region,2*w,2*h,true):region;
             if(region!=crop)region.recycle();
             reader.process(InputImage.fromBitmap(crop,0)).addOnCompleteListener(task->{
                 String text=original;

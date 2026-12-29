@@ -4,17 +4,19 @@ import java.text.Normalizer;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** Local second pass for pale seller order numbers. Coordinates are relative to the phone screen. */
+/** Local second pass for short rows in a receipt. */
 final class OrderStrip {
     private static final Pattern LABEL=Pattern.compile("[订訂][单單](?:[编編缟])?[号號昜写]");
     private static final Pattern END=Pattern.compile("交易快照|交易[单号]|支付宝交易|微信交易|支付订单|收货地址|买家昵称|下单时间|付款时间|发货时间|成交时间|卖出获|还能赚");
     private static final Pattern PRICE=Pattern.compile("成交[价份]|预估到[手账帐]|实际到[手账帐]|实收金额");
     final int row,left,top,width,height;
 
-    private OrderStrip(int row,int w,int h,int center){
+    final boolean payment;
+    private OrderStrip(int row,int w,int h,int center,boolean payment){
+        this.payment=payment;
         this.row=row;
-        left=Math.round(.265f*w);
-        width=Math.round(.85f*w)-left;
+        left=Math.round((payment ? .04f : .265f)*w);
+        width=Math.round((payment ? .96f : .85f)*w)-left;
         int half=Math.max(16,Math.round(.034f*w));
         top=Math.max(0,center-half);
         height=Math.min(h,center+half)-top;
@@ -26,6 +28,19 @@ final class OrderStrip {
 
     static OrderStrip find(String[] lines,List<Integer> centers,int w,int h){
         if(w>=h||w<320||w>4200||lines.length!=centers.size())return null;
+        // A single successful bill can lose part of the small payment row.
+        // Never replace a card, a split payment or an explicit wallet subtype.
+        String all=compact(join(lines));
+        if(all.contains("支付成功")&&!all.contains("组合")&&all.indexOf("支付成功")==all.lastIndexOf("支付成功")){
+            int candidate=-1;
+            for(int i=0;i<lines.length;i++){
+                String value=method(lines[i]);
+                if(value==null)continue;
+                if(candidate>=0||!value.matches("(?:[余餘][颜顏额額领颌颔]?[宝寶]?|[额額][宝寶]|[宝寶])?")||value.equals("余额宝"))return null;
+                candidate=i;
+            }
+            if(candidate>=0)return new OrderStrip(candidate,w,h,centers.get(candidate),true);
+        }
         boolean price=false;
         int order=-1,copy=-1;
         for(int i=0;i<lines.length;i++){
@@ -46,7 +61,7 @@ final class OrderStrip {
         }
         int index=order<0?copy:order;
         if(index<0)return null;
-        OrderStrip strip=new OrderStrip(index,w,h,centers.get(index));
+        OrderStrip strip=new OrderStrip(index,w,h,centers.get(index),false);
         return strip.height>=28?strip:null;
     }
 
@@ -74,7 +89,19 @@ final class OrderStrip {
         return text.toString();
     }
 
+    private static String method(String s){
+        String t=compact(s).replaceAll("[|丨:>›〉》→]","");
+        return t.matches("(?:付款方式|支付方式|扣款方式).*")?t.substring(4):null;
+    }
+
     String merge(String[] lines,String detected){
+        if(payment){
+            String value=method(detected);
+            if(!"余额宝".equals(value)&&!"余额宝可用".equals(value)&&!"余额宝攒着".equals(value))return join(lines);
+            String[] copy=lines.clone();
+            copy[row]="付款方式 "+value;
+            return join(copy);
+        }
         String digits=compact(detected);
         if(!digits.matches("[0-9]{19}"))return join(lines);
         String old=compact(lines[row]).replaceAll("[^0-9]","");

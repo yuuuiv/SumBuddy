@@ -15,11 +15,32 @@ function account(s,m){
  const hit=aliases.find(([n,re])=>re.test(s)&&ns.includes(n));return hit?hit[0]:'';
 }
 const num='(\\d{1,9}(?:\\.\\d{1,2})?)(?![\\d.])';
+// Prefer the bill's payment field over account names in an offer or description.
+function walletPayment(text,m){
+ const compact=s=>s.normalize('NFKC').replace(/[\s\u200b-\u200f\u202a-\u202e\u2060\ufeff|丨:·<>›》「」()（）\-]/g,'');
+ const block=compact(text);
+ const field=block.split(/付款方[式试]|支付方[式试]|扣款方式|支付渠道/);
+ if(field.length!==2)return null;
+ const method=field[1].split(/商[品晶]说[明朋]|支付奖励|服务详情|交易详情|推荐服务|账单分类|交易单号|商家订单号|订单号|支付时间|付款时间|收款方|商户全称|交易对方|优惠信息/)[0];
+ const match=method.match(/^(?:支付宝)?[余餘][额額颌領领颧颔頜頷颜顏頟][宝寶寳室]/);
+ if(!match)return null;
+ if(/组合|银行卡|储蓄卡|信用卡|花呗|零钱|银行/.test(method)||/组合付款|组合支付/.test(block))return null;
+ const saved=/攒着|攢著/.test(method);
+ const clean=method.slice(match[0].length);
+ const names=m.accounts.filter(a=>a.ccy==='CNY'&&!a.debt).map(a=>[a.n,compact(a.n).replace(/^支付宝/,'')]);
+ const find=pattern=>{
+   const hits=names.filter(([,n])=>pattern.test(n));
+   return hits.length===1?hits[0][0]:'';
+ };
+ const name=saved?find(/^余额宝攒着$/):find(/^余额宝可用$/)||find(/^余额宝$/);
+ const certain=/^(?:可用|攒着|攢著)?[〉»→、.]*$/.test(clean);
+ return {name:certain?name:'',label:saved?'余额宝攒着':'余额宝',certain};
+}
 function parse(text,m,fromImage=false){
  let s=String(text).normalize('NFKC').replace(/\r/g,'').replace(/[−﹣–—]/g,'-').replace(/(?<=\d),(?=\d{3}(?:\D|$))/g,'').trim();
  if(!s)throw Error('请输入一句话，或选择一张账单');
  if(fromImage){
-   s=s.replace(/余\s*[额額颌領领颧颔]\s*[宝寶]/g,'余额宝').replace(/中國/g,'中国').replace(/銀行/g,'银行').replace(/儲蓄/g,'储蓄').replace(/支付寶/g,'支付宝').replace(/付\s*款\s*方\s*式/g,'付款方式').replace(/花唄/g,'花呗').replace(/支\s*付\s*成\s*功/g,'支付成功');
+   s=s.replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g,'').replace(/余\s*[额額颌領领颧颔颜顏]\s*[宝寶]/g,'余额宝').replace(/中國/g,'中国').replace(/銀行/g,'银行').replace(/儲蓄/g,'储蓄').replace(/支付寶/g,'支付宝').replace(/付\s*款\s*方\s*式/g,'付款方式').replace(/花唄/g,'花呗').replace(/支\s*付\s*成\s*功/g,'支付成功');
  }
  if(s.length>22000)throw Error('内容太长，请分几次录入');
  if(/^[\[{]/.test(s)){
@@ -93,7 +114,19 @@ function parse(text,m,fromImage=false){
  }
  if(fromImage&&!/成功|已到账|已入账|已收款|完成/.test(s))warnings.push('未识别到付款成功提示，请核对凭证');
  if(/(?<![\d.])\d+(\.\d+)?\s*[+\-*/]\s*\d+/.test(plain)&&!fromImage){value='';warnings.push('检测到算式，请填写实际结算额')}
- const currency=/美元|美金|USD/i.test(s)?'USD':/日元|日币|JPY/i.test(s)?'JPY':/港币|港元|HKD/i.test(s)?'HKD':/韩元|KRW/i.test(s)?'KRW':'';
+ let currency=/美元|美金|USD/i.test(s)?'USD':/日元|日币|JPY/i.test(s)?'JPY':/港币|港元|HKD/i.test(s)?'HKD':/韩元|KRW/i.test(s)?'KRW':'';
+ const wallet=fromImage&&type==='支出'&&walletPayment(s,m);
+ if(wallet&&!currency){
+   currency='CNY';
+   acc=wallet.name;
+   if(!acc)warnings.push(wallet.certain?'付款方式为'+wallet.label+'，请选对应的人民币账户':'请核对余额宝扣款账户');
+ }
+ if(fromImage&&type==='支出'&&/支付成功/.test(s)){
+   const shop=s.match(/(?:^|\n)\s*([^\n]{2,30}?)\s*\n\s*-\s*¥?\s*\d+(?:\.\d{1,2})?\s*\n\s*支付成功/);
+   const desc=s.match(/商品说明[:\s]*([^\n]{1,90})/)?.[1]?.trim();
+   if(shop&&desc&&!/账单详情|全部账单|支付时间|\d{6}/.test(shop[1]))
+     memo=desc.includes(shop[1])?desc:shop[1]+' · '+desc;
+ }
  if(currency&&acc&&m.accounts.find(a=>a.n===acc)?.ccy!==currency){acc='';warnings.push('币种与账户不一致，请选择实际扣款账户')}
  if(type==='指定分摊'&&memo.length>40)memo='指定分摊 · '+date.slice(5);
  return [{...row(),...(currency&&type!=='闲鱼到账'?{ccy:currency}:{}),notice:warnings.join('。')}];

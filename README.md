@@ -4,6 +4,11 @@ Sum 是合计，Buddy 是搭子。SumBuddy 是一个 Android 记账工具，可�
 
 [下载最新版 SumBuddy.apk](https://github.com/yuuuiv/SumBuddy/releases/latest/download/SumBuddy.apk) · [版本记录](https://github.com/yuuuiv/SumBuddy/releases)
 
+## 1.12.2 更新
+
+- 支付宝账单截图可纠正「余颜宝」等常见错字。付款方式为余额宝时优先匹配可用账户，预填人民币。缺少匹配账户时保留币种并提示核对。
+- 对部分模糊的付款方式在本机放大重读。单笔支付草稿可同时保留平台和商品说明，核对确认后才写入。
+
 ## 1.12.1 更新
 
 - 估值变化日历从账本起始月开始，更早行情只用于确定期初价格。

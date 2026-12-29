@@ -26,11 +26,12 @@
 .rateSide[aria-pressed=true] svg{visibility:visible}
 .rateSide .num{font-weight:650;font-size:19px;line-height:1.35;letter-spacing:0}
 .rateSide .quote,.compareMeta{color:var(--muted);font-size:12px;font-weight:400}
+.rateSide .quote span{display:inline-block}
 .rateSide strong{font-size:14px}
 .rateSide:disabled{opacity:.82}
 .rateSide:disabled i{visibility:hidden}
 .compareResult{font-size:12px;margin-top:8px}
-@media(max-width:365px){.card.friendCompare{padding:12px}.rateSide{padding:8px}.rateSide .num{font-size:17px}.rateSide .quote{font-size:11px}}
+@media(max-width:365px){.card.friendCompare{padding:12px}.rateSide{padding:8px 6px}.rateSide .num{font-size:17px}.rateSide .quote{font-size:11px}}
 .subHome{display:flex;align-items:center;gap:8px;text-align:left;width:100%;margin-top:8px;padding:10px 13px}
 .subHome strong,.subHome small{display:block}
 .subHome strong{font-size:15px;font-weight:600}

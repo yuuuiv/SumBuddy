@@ -14,7 +14,7 @@ const SheetUI=(()=>{
    if(!f.ccy)return '';
    const unit=['JPY','KRW'].includes(f.ccy)?100:1;
    const name=({JPY:'日元',KRW:'韩元',HKD:'港币',USD:'美元'})[f.ccy]||esc(f.ccy);
-   return unit+name+' = '+L.round(f.bookFx*unit,1e9)+'元';
+   return unit+name+'=<wbr><span>'+L.round(f.bookFx*unit,1e9)+'元</span>';
  };
  function compareFriend(x){
    const {phone:a,sheet:b,selected,canPush,rateOnly}=x;
@@ -25,7 +25,7 @@ const SheetUI=(()=>{
    function side(f,id,label,act){
      const locked=id==='phone'&&!canPush,active=selected===id;
      return '<button type="button" class="rateSide" data-act="'+act+'" data-id="'+esc(x.id)+'" aria-pressed="'+active+'"'+(locked?' disabled':'')+'>'+
-       '<span class="rateSource">'+(locked?'手机只读':'保留'+label)+'<i>'+ic('check')+'</i></span>'+
+       '<span class="rateSource">'+(locked?'手机':'保留'+label)+'<i>'+ic('check')+'</i></span>'+
        (rateOnly?'':'<span class="compareMeta">'+context(f)+'</span><strong>'+principal(f)+'</strong>')+
        (rateOnly||f.ccy?'<b class="num">'+money(f.amount)+'</b>':'')+
        (f.ccy?'<span class="quote num">'+quote(f)+'</span>':'')+'</button>';

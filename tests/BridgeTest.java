@@ -82,6 +82,48 @@ final class BridgeTest {
             .put("effectiveValue",new JSONObject().put("numberValue",.04));
         JSONArray existing=new JSONArray().put(fxTx);
         ok(SheetRequests.prepare(q->fxGrid,existing).length()==5);
+        // Legacy notes with formula-backed, cross-tab original amounts use no mobile source ID.
+        JSONObject linkedGrid=new JSONObject(fxGrid.toString());
+        JSONArray lc=linkedGrid.getJSONArray("sheets").getJSONObject(0).getJSONArray("data").getJSONObject(0)
+            .getJSONArray("rowData").getJSONObject(0).getJSONArray("values");
+        String note="2,400 HKD · 暂折 ↗",h="=-'分摊示例'!$G$9",q="=HYPERLINK(\"#gid=21&range=A9:G9\",\""+note+"\")";
+        lc.put(8,new JSONObject()).put(9,new JSONObject());
+        for(int i:new int[]{0,1,6,16,24}){
+            String text=i==0?"甲":i==1?"示例 · 车票":i==6?"应付":i==16?note:"付｜甲｜示例 · 车票";
+            lc.getJSONObject(i).put("effectiveValue",new JSONObject().put("stringValue",text));
+        }
+        lc.getJSONObject(7).put("userEnteredValue",new JSONObject().put("formulaValue",h)).put("effectiveValue",new JSONObject().put("numberValue",1999.92));
+        lc.getJSONObject(16).put("userEnteredValue",new JSONObject().put("formulaValue",q));
+        JSONArray fxSource=new JSONArray();
+        for(Object v:new Object[]{"甲","车票","应付","HKD",2400,.8333,-1999.92})
+            fxSource.put(new JSONObject().put("effectiveValue",new JSONObject().put(v instanceof String?"stringValue":"numberValue",v)));
+        JSONObject original=new JSONObject().put("sheets",new JSONArray().put(new JSONObject()
+            .put("properties",new JSONObject().put("title","分摊示例").put("sheetId",21))
+            .put("data",new JSONArray().put(new JSONObject().put("startRow",8).put("rowData",
+                new JSONArray().put(new JSONObject().put("values",fxSource)))))));
+        JSONObject hkTx=new JSONObject(fxTx.toString()).put("type","往来付款").put("target","付｜甲｜示例 · 车票")
+            .put("id","ZY-demo-hkd").put("ccy","HKD").put("amount",2400).put("bookFx",.84).put("projectUnits",2400).put("projectFx",.8333);
+        SheetRequests.Read fxRead=path->{
+            String url=URLDecoder.decode(path,"UTF-8");
+            if(url.contains("'分摊示例'!A9:G9"))return original;
+            if(url.contains("valueRenderOption=FORMULA")&&url.contains("'朋友往来'!H6:Q6"))
+                return new JSONObject().put("valueRanges",new JSONArray().put(new JSONObject().put("values",
+                    new JSONArray().put(new JSONArray().put(0,h).put(9,q)))));
+            ok(url.contains("'朋友往来'!A1270:Y1270"));return linkedGrid;
+        };
+        JSONArray oldRow=new JSONArray().put("甲").put("示例 · 车票").put(6,"应付").put(7,1999.92).put(16,note).put(24,hkTx.getString("target"));
+        LinkedFx.attach(fxRead,new JSONArray().put(new JSONArray()).put(oldRow));
+        ok(oldRow.getDouble(25)==.8333);
+        JSONArray hkOps=new JSONArray().put(hkTx);
+        JSONArray hkWrites=SheetRequests.prepare(fxRead,hkOps);
+        ok(hkWrites.length()==5&&hkWrites.toString().contains("*0.8333"));
+        for(int i=0;i<hkWrites.length();i++){
+            JSONObject start=hkWrites.getJSONObject(i).getJSONObject("updateCells").getJSONObject("start");
+            if(start.getInt("sheetId")==99)ok(start.getInt("columnIndex")==11);
+        }
+        fxSource.getJSONObject(3).getJSONObject("effectiveValue").put("stringValue","USD");
+        try{SheetRequests.prepare(fxRead,hkOps);throw new AssertionError("source changed");}catch(SheetSession.Problem expected){}
+        System.out.println("PASS: linked foreign originals, rate verification, mismatch protection, unchanged source row");
         fCells.getJSONObject(11).getJSONObject("userEnteredValue").put("formulaValue","=1");
         SheetRequestsTest.refused(existing,fxGrid);
         System.out.println("PASS: locked FX, original yen, guarded settlement formulas and unsupported template rejection");
@@ -90,7 +132,7 @@ final class BridgeTest {
         cells.getJSONObject(17).put("note","reserved");SheetRequestsTest.refused(ops,grid);
         cells.getJSONObject(17).remove("note");cells.getJSONObject(0).put("userEnteredValue",new JSONObject().put("formulaValue","=\"\""));
         SheetRequestsTest.refused(ops,grid);
-        if(args.length>0)ok(ReleaseCheck.parse(new JSONObject(java.nio.file.Files.readString(java.nio.file.Path.of(args[0])))).equals("v1.7.1"));
+        if(args.length>0)ok(ReleaseCheck.parse(new JSONObject(java.nio.file.Files.readString(java.nio.file.Path.of(args[0])))).equals(args.length>1?args[1]:"v1.7.1"));
         System.out.println("PASS: pinned release source, version ordering, link validation, exact friend and payment columns, wrong directions, unsafe rows, hidden formulas and notes");
     }
 }

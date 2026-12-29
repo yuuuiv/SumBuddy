@@ -37,7 +37,7 @@ const Reconcile=(()=>{
  const project=f=>(f.direction==='应收'?'收':'付')+'｜'+f.person+'｜'+f.title+(f.date?'｜'+day(f.date):'');
  const describe=f=>[f.date?day(f.date):'期初往来',f.person,f.title,f.direction+' '+(f.ccy?f.nativeAmount+' '+f.ccy+' × '+f.bookFx+' ≈ ':'')+'¥'+f.amount.toFixed(2)].join(' · ');
  const eqF=(a,b)=>same(a,b,['id','key','direction','amount','person','title','date','note','ccy','nativeAmount','bookFx']);
- const otherFx=/^\[FX (USD|HKD|KRW) (\d+(?:\.\d{1,2})?) (\d+(?:\.\d{1,9})?)\] /;
+ const otherFx=L.fxMarker;
  function book(f,c,amount,rate){
    if(!c||c==='CNY')return f;
    const fx=L.exchange(null,c,rate);
@@ -68,13 +68,8 @@ const Reconcile=(()=>{
      ok(typeof key==='string'&&key&&!keys.has(key.toLowerCase())&&r[23]==='有效',why);
      keys.add(key.toLowerCase());
      const sign=Math.sign(r[10]),parts=totals.get(key),amount=Math.abs(r[10]),remain=r[12];
-     const fx={};
-     const yen=!r[7]&&Number.isInteger(r[8])&&r[8]>0&&Number.isFinite(r[9])&&r[9]>0&&!r[14]&&
-       ['应收','应付'].includes(r[6])&&L.round(r[8]*r[9])===amount;
-     if(tagged(src)&&!r[8]&&otherFx.test(r[16])) {
-       const [,c,n,rate]=r[16].match(otherFx);
-       Object.assign(fx,nativeFields(book({amount,note:''},c,+n,+rate)));
-     }else if(yen)Object.assign(fx,L.denomination('JPY',r[8],r[9]));
+     const fx=['应收','应付'].includes(r[6])?L.originalUnits(r)||{}:{};
+     const yen=fx.ccy==='JPY';
      const foreign=parts&&parts.ccy!=='CNY';
      if(foreign)ok(fx.ccy===parts.ccy&&parts.value<=fx.nativeAmount&&
        (parts.value===fx.nativeAmount||remain),why);
@@ -107,9 +102,11 @@ const Reconcile=(()=>{
        here.set(f.id,book({id:f.id,person:f.person,title:f.title,date:0,direction:f.remain>0?'应收':'应付',amount:Math.abs(f.remain),note:'期初往来'},f.ccy,f.nativeAmount,f.bookFx));
      }else if(remote.F.has(f.id)){
        const found=remote.F.get(f.id);
-       if(!f.corrected&&!f.ccy&&found.ccy&&found.amount*(found.direction==='应收'?1:-1)===f.remain){
+       if(!f.corrected&&(!f.ccy||f.ccy==='CNY')&&found.ccy&&!found.provisionalFx&&
+          found.amount*(found.direction==='应收'?1:-1)===f.remain){
          Object.assign(d.friends.find(v=>v.id===f.id),nativeFields(found));
-         if(!base.F.has(f.id))down.push('补全原币 · '+describe(found)+' · 不新增流水');
+         if(!base.F.get(f.id)?.ccy||base.F.get(f.id)?.provisionalFx)
+           down.push('补全原币 · '+describe(found)+' · 不新增流水');
        }
        attach(f.id,found);
      }
@@ -217,7 +214,8 @@ const Reconcile=(()=>{
  function checkBase(old,remote){
    for(const [key,f] of old.F){
      const current=remote.F.get(key);
-     ok(current&&eqF(f,current),'旧往来被修改或缺失 · '+f.title+'，请先核对原表');
+     const previous=f.provisionalFx&&current&&!current.provisionalFx?{...f,bookFx:current.bookFx}:f;
+     ok(current&&eqF(previous,current),'旧往来被修改或缺失 · '+f.title+'，请先核对原表');
    }
    for(const [id,t] of old.T){
      const current=remote.T.get(id);
@@ -408,6 +406,7 @@ const Reconcile=(()=>{
        t.projectId=b.target;
        if(t.ccy!=='CNY'){
          const f=fx.refs.get(b.target);
+         if(f.provisionalFx){conflicts.push('未核实原表中的外币汇率 · '+f.title);continue}
          t.projectRow=f.row;t.projectFx=f.bookFx;t.projectUnits=f.nativeAmount;
          if(!(t.settledCny>0))conflicts.push('请核实外币结算折算额 · '+t.target);
        }

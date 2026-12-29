@@ -235,7 +235,9 @@ final class SheetRequests {
                                 &&number(cells,9)==txOp.getDouble("projectFx"));
                         }else{
                             String marker="[FX "+c+" "+decimal(txOp.getDouble("projectUnits"))+" "+rate(txOp.getDouble("projectFx"))+"] ";
-                            check(cells.getJSONObject(16).getJSONObject("userEnteredValue").getString("stringValue").startsWith(marker));
+                            JSONObject note=cells.getJSONObject(16).getJSONObject("userEnteredValue");
+                            if(note.has("formulaValue"))LinkedFx.checkPayment(metadata,cells,txOp);
+                            else check(note.getString("stringValue").startsWith(marker));
                         }
                     }else check(currency(op).equals(c)&&op.getString("key").equals(txOp.getString("target"))&&
                         op.getDouble("nativeAmount")==txOp.getDouble("projectUnits")&&op.getDouble("bookFx")==txOp.getDouble("projectFx"));

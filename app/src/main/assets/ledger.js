@@ -67,6 +67,29 @@ const Ledger = (() => {
    requireThat(round(nativeAmount*bookFx)>0,'折合人民币不足一分，请核对汇率');
    return {ccy,nativeAmount,nativeRemain:nativeAmount,bookFx};
  }
+ // Old books may store a CNY total with the original units in the display
+ // text of a linked note. Column 25 is local metadata, never a Sheet column.
+ const fxMarker=/^\[FX (USD|HKD|KRW) (\d+(?:\.\d{1,2})?) (\d+(?:\.\d{1,9})?)\] /;
+ const fxCaption=/^((?:[1-9]\d{0,2}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s+(HKD|USD|KRW)\s*·\s*暂折\s*↗$/;
+ function originalUnits(row){
+   if(!row||row[14]||!Number.isFinite(row[10])||!row[10])return;
+   const cny=Math.abs(row[10]);
+   if(!row[7]&&Number.isInteger(row[8])&&row[8]>0&&Number.isFinite(row[9])&&row[9]>0&&
+      round(row[8]*row[9])===cny)return denomination('JPY',row[8],row[9]);
+   if(row[7]!==cny||row[8]||row[9]||row[6]!== (row[10]>0?'应收':'应付'))return;
+   const text=clean(row[16]),marker=fxMarker.exec(text),legacy=!marker&&fxCaption.exec(text);
+   if(!marker&&!legacy)return;
+   const c=marker?marker[1]:legacy[2];
+   const units=amount(marker?marker[2]:legacy[1].replace(/,/g,''),c);
+   // A rounded CNY amount is not a unique rate. Show a provisional rate for
+   // cached notes until the linked original has been checked at sync time.
+   const provisional=!!legacy&&row[25]==null;
+   const four=round(cny/units,1e4);
+   const rate=exchange(null,c,marker?marker[3]:provisional?
+     (round(units*four)===cny?four:cny/units):row[25]);
+   requireThat(round(units*rate)===cny,'往来原币与折合金额不符');
+   return {...denomination(c,units,rate),...(provisional?{provisionalFx:true}:{})};
+ }
  const payable=(f,c)=>c&&c!=='CNY'&&f.ccy===c?f.nativeRemain:Math.abs(f.remain);
  function settlePart(f,c,value){
    const start=payable(f,c),base=Math.abs(f.remain);
@@ -284,11 +307,22 @@ const Ledger = (() => {
  }
  function replay(db,rewrite=null) {
    const m=copy({...db,batches:undefined});
-   const oldFx=new Map((m.sheet14?.raw?.[4]||[]).filter(r=>r[24]&&r[8]>0&&r[9]>0&&!r[7]&&!r[14]).map(r=>[r[24],r]));
+   const saved=new Map();
+   for(const r of m.sheet14?.raw?.[4]||[]){
+     if(!r?.[24])continue;
+     for(const key of new Set([r[24],r[17]]))if(key)saved.set(key,saved.has(key)?null:r);
+   }
    for(const f of m.friends){
-     const row=oldFx.get(f.id);
-     if(!f.corrected&&!f.ccy&&row&&Number.isInteger(row[8])&&row[10]===f.remain&&round(row[8]*row[9])===Math.abs(f.remain)){
-       Object.assign(f,denomination('JPY',row[8],row[9]));
+     if(f.corrected||f.ccy&&f.ccy!=='CNY')continue;
+     const row=saved.get(f.id);
+     // Keep the opening amount intact. A settlement is applied exactly once below.
+     if(!row||row[10]!==f.remain)continue;
+     try{
+       const fields=originalUnits(row);
+       if(fields)Object.assign(f,fields);
+     }catch{
+       // A bad historic note must not lock the user out of the rest of their book.
+       f.fxUnverified=true;
      }
    }
    if(m.categoryEdits?.length){
@@ -345,6 +379,6 @@ const Ledger = (() => {
  function handoff(db){
    return {format:'zhangye.changes.v1',orders:copy(db.orders.filter(o=>o.local14||o.ship14)),demo:!!db.demo,base:db.asof,fxDate:db.fxDate,generated:day(),categoryEdits:copy(db.categoryEdits||[]),batches:db.batches.map(b=>({uid:b.uid,rows:b.rows.map(r=>({id:r.id,sheetId:r.sheetId,date:r.date,account:r.account,amount:r.amount,ccy:r.ccy,type:r.type,category:r.category||"",bookFx:r.bookFx??db.rates[r.ccy],target:r.target,memo:r.memo,split:r.split,order:r.order,...(r.basis?{basis:r.basis,person:r.person}:{}),...(r.accrual?{accrual:r.accrual,person:r.person}:{})}))}))};
  }
- return {types,positive,splitTypes,grouped,transferAmount,denomination,exchange,selectedRate,fxFields,feeTerms,payable,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff};
+ return {types,positive,splitTypes,grouped,transferAmount,denomination,exchange,selectedRate,fxFields,feeTerms,originalUnits,fxMarker,payable,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff};
 })();
 if(typeof module!=='undefined')module.exports=Ledger;

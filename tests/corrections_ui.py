@@ -1,7 +1,7 @@
 """Exercise real packaged screens with synthetic books and a fake price bridge."""
 import sys
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from apk_webview import BASE, resources, route_assets
 
 
@@ -114,7 +114,7 @@ def run(browser, assets, width, tone):
     tap('settle',want='edit')
     p.select_option('[data-k=account]','日元账户')
     tap('fxChoice','live')
-    p.wait_for_function("document.querySelector('.fxStatus').innerText.includes('4.1 元')")
+    expect(p.locator('.fxStatus')).to_contain_text('4.1 元')
     assert '4.01 元' not in p.inner_text('.fxStatus')
     tap('fxChoice','book')
     assert '1.95% × 2 次' in p.inner_text('.fxStatus') and '681.83' in p.inner_text('.fxStatus')
@@ -195,7 +195,40 @@ def run(browser, assets, width, tone):
     tap('review',want='review')
     tap('commit',want='detail')
     assert js("m.accounts[0].b===230 && !m.friends.some(f=>f.person==='丙') && m.history.length===7")
-    print('PASS',width,tone,'same views, edits, invalid overdrafts, closed and reopened claims, FX, order, subscription, restart, accounts')
+    # Simulate an update from a book whose prior opening claim retained only the CNY valuation.
+    js("""()=>{
+      const b=LocalBook.create([{name:'港元账户',b:6000,ccy:'HKD',fx:.85},{name:'钱包',b:200,ccy:'CNY'}]);
+      const ref='付｜小夏｜代垫',h=Object.assign([],{0:'小夏',1:'代垫',6:'应付',7:1999.92,10:-1999.92,
+        16:'2,400 HKD · 暂折 ↗',24:ref});
+      b.friends=[{id:ref,person:'小夏',title:'代垫',remain:-1999.92},{id:'second',title:'车票',person:'小夏',remain:100}];
+      b.sheet14={v:1,raw:[[],[],[],[],[[],h]]};b.autoPrices=false;
+      persist(b);goto('home');
+    }""")
+    p.reload()
+    check('home')
+    tap('tab','friends')
+    assert '净付 HK$2,400.00' in p.inner_text('.peerName') and '净收 ¥100.00' in p.inner_text('.peerName')
+    assert '折合 ¥1,999.92' in p.inner_text('#view')
+    snap('currencies')
+    tap('friend','付｜小夏｜代垫','detail')
+    assert 'HK$2,400.00' in p.inner_text('#view')
+    tap('editPeer',want='localForm')
+    assert p.input_value('#ob-ccy')=='HKD' and p.input_value('#ob-amount')=='2400'
+    back('detail')
+    tap('settle',want='edit')
+    assert p.input_value('[data-k=ccy]')=='HKD' and p.input_value('[data-k=amount]')=='2400'
+    assert set(p.locator('[data-k=ccy] option').evaluate_all('o=>o.map(x=>x.value)'))=={'','CNY','HKD'}
+    p.select_option('[data-k=account]','港元账户')
+    tap('fxChoice','custom')
+    p.fill('.fxRate','0.86')
+    fill('amount','600')
+    tap('review',want='review')
+    tap('commit',want='detail')
+    assert 'HK$1,800.00' in p.inner_text('#view')
+    back('friends')
+    assert '净付 HK$1,800.00' in p.inner_text('.peerName')
+    assert js("m.accounts[0].b===5400 && m.accounts[1].b===200 && m.friends[0].remain===-1499.94")
+    print('PASS',width,tone,'legacy multi-currency and', 'same views, edits, invalid overdrafts, closed and reopened claims, FX, order, subscription, restart, accounts')
     p.close()
 
 

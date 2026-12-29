@@ -222,8 +222,14 @@ function friends(){
  return header+Dashboard.friends(t)+title('未结往来',btn('local-friend',ic('plus')+'登记往来'))+
  (names.map(n=>{
    const rows=m.friends.map((f,i)=>[f,i]).filter(([o])=>o.person===n);
-   const sum=L.round(rows.reduce((a,[f])=>a+f.remain,0));
-   const net=rows.length>1?`<small>${sum>=0?'净收':'净付'} ${money(Math.abs(sum))}</small>`:'';
+   const byCurrency=new Map();
+   for(const [entry] of rows){
+     const c=entry.ccy||'CNY';
+     const signedUnits=Math.sign(entry.remain)*L.payable(entry,c);
+     byCurrency.set(c,L.round((byCurrency.get(c)||0)+signedUnits));
+   }
+   const net=rows.length>1?'<small>'+[...byCurrency].map(([c,x])=>
+     '<span>'+(x>=0?'净收':'净付')+' '+money(Math.abs(x),c)+'</span>').join('')+'</small>':'';
    const heading=`<div class="peerName"><strong class="wrap">${esc(n)}</strong>${net}</div>`;
    return list(heading+rows.map(([o,i])=>btn('friend',`<span class="flex wrap">${esc(o.title)}${o.basis?'<small>'+esc(o.basis)+'</small>':''}</span><span class="money ${o.remain>0?'positive':'negative'}">${o.remain>0?'收':'付'} ${money(L.payable(o,o.ccy),o.ccy)}${o.ccy&&o.ccy!=='CNY'?'<small>折合 '+money(Math.abs(o.remain))+'</small>':''}</span>${ic('next')}`,'item',o.id)).join(''));
  }).join('')||empty('没有未结往来'))+closedFriends();
@@ -377,7 +383,7 @@ function markPage(){
  return head('手动核对市值')+`<div class="card"><h2>${esc(p.product)}</h2>${slot('上次持仓金额',num(p.value,p.ccy))}${markDraft?slot('新持仓金额',num(markDraft.value,p.ccy))+slot('估值变动',signed(L.round(markDraft.value-p.value),p.ccy))+slot('估值日',esc(markDraft.date)):`<label>持仓金额（${esc(p.ccy)}）<input inputmode="decimal" id="markInput" placeholder="原币总金额"></label><label>估值日<input type="date" id="markDate" value="${L.day()}" max="${L.day()}"></label>`}</div>`+note('填写持仓总市值。只改估值，不计收支。若有买入、卖出或分红请另行核对，避免重复计入。')+(markDraft?rowActions('editMark','confirmMark','确认更新'):btn('previewMark','预览变动','primary full mt'));
 }
 let versionState='',availableTag='';
-const currentVersion=()=>typeof App.version==='function'?App.version():'1.8.0';
+const currentVersion=()=>typeof App.version==='function'?App.version():'1.8.1';
 function updatePanel(){
  if(typeof App.updatePage!=='function')return '';
  const v=esc(currentVersion());

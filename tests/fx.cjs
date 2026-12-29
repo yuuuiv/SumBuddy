@@ -104,6 +104,46 @@ for(const [ccy,fx,units,part] of [['JPY',.04,10000,2500],['JPY',.040985,12345,35
   commit(cloud,R.plan(cny,cloud));
  }
 }
+// Legacy rows have no app ID. The amount in H is only the CNY equivalent.
+for(const [c,n,rate] of [['HKD',2400,.8333],['USD',1080.25,6.91],['KRW',250000,.00512345]]){
+ const raw=init(),wallet=c+'卡',key='付｜甲｜代垫｜'+day,total=L.round(n*rate);
+ raw[3].push([wallet,c,n,'正常']);
+ const note=n.toLocaleString('en-US')+' '+c+' · 暂折 ↗';
+ const row=head({0:'甲',1:'代垫',6:'应付',7:total,10:-total,11:0,12:-total,13:'待付',15:ds,16:note,23:'有效',24:key});
+ raw[4].push(row);
+ const d=seed(raw);
+ d.accounts.push({n:wallet,ccy:c,b:n});d.rates[c]=rate;d.cash=total;
+ d.friends.push({id:key,person:'甲',title:'代垫',remain:-total});
+ const initial=L.totals(L.replay(d));
+ d.sheet14=R.bind(L.copy(raw));
+ const saved=L.replay(d);
+ assert.equal(saved.friends[0].ccy,c);
+ assert.equal(saved.friends[0].nativeRemain,n);
+ assert.equal(saved.friends[0].provisionalFx,true);
+ assert.deepEqual(L.totals(saved),initial);
+ assert(!L.originalUnits(head({...row,16:'运费 '+note})));
+ assert(!L.originalUnits(head({...row,14:'合并'})));
+ assert.throws(()=>L.originalUnits(head({...row,25:rate*2})));
+ assert.equal(L.originalUnits(head({...row,16:'[FX '+c+' '+n+' '+rate+'] 已登记'})).ccy,c);
+ row[25]=rate;
+ const sync=R.plan(d,raw);
+ assert.deepEqual(sync.conflicts,[]);
+ assert.equal(sync.ops.length,0);
+ assert.equal(sync.down.length,1);
+ const verified=R.finish(sync,raw),model=L.replay(verified);
+ assert.equal(model.friends[0].bookFx,rate);
+ assert.equal(model.friends[0].nativeAmount,n);
+ assert.equal(R.plan(verified,raw).down.length,0);
+ assert.deepEqual(L.totals(model),initial);
+ const tx={type:'往来付款',target:key,ccy:c,account:wallet,fxMode:'custom',fx:rate};
+ const partial=add(verified,{...tx,amount:200},'foreign-1');
+ const [after,synced]=commit(raw,R.plan(partial,raw));
+ assert.equal(L.replay(synced).friends[0].nativeRemain,n-200);
+ const final=add(synced,{...tx,amount:n-200},'foreign-2');
+ const [_,closed]=commit(after,R.plan(final,after));
+ assert.equal(L.replay(closed).friends.length,0);
+ assert.equal(L.replay(closed).accounts[1].b,0);
+}
 const db=seed(init()),a={amount:1000,dir:'收',person:'测试',title:'演示',ccy:'JPY'};
 assert.equal(B.addFriend(db,{...a,fxMode:'four'},'id1').friends[0].remain,40);
 assert.equal(B.addFriend(db,{...a,fxMode:'live',fx:spot.rate,fxAt:at,fxCurrency:'JPY'},'id1').friends[0].remain,41);

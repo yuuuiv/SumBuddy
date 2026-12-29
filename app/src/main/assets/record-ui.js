@@ -40,7 +40,8 @@ const RecordUI=(()=>{
    const body=`<section class="card projectCard"><div class="spread"><strong class="wrap">${esc(f.person)}</strong><span class="pill">${summary}</span></div>
     ${standalone?'<h2 class="wrap mt">'+esc(f.title)+'</h2>':''}
     <div class="projectSums"><div><small>${plus?'原应收':'原应付'}</small><b>${money(original,c)}</b></div><div><small>剩余</small><b>${money(due,c)}</b></div></div>
-    ${standalone&&f.ccy&&f.bookFx?slot('折算依据',FxUI.label(f)):''}
+    ${standalone&&f.ccy&&f.bookFx?slot(f.provisionalFx?'暂估汇率':'折算依据',f.provisionalFx?esc(FxUI.format(c,f.bookFx)):FxUI.label(f)):''}
+    ${f.fxUnverified?note('原币金额与折合额不符，请核对原表。',true):''}
     ${c!=='CNY'?slot('待结折合',num(Math.abs(f.remain))):''}
     ${rows.map(r=>action('record',esc(r.type)+' · '+money(r.amount,r.ccy),esc(r.date)+' · '+esc(r.account),r.id)).join('')}
     ${f.remain?btn('settle',ic('move')+(plus?'登记收款':'登记付款'),'primary full mt',f.id):''}</section>`;

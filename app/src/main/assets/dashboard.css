@@ -38,7 +38,8 @@
 .peerLink b{font-size:15px;max-width:56%;text-align:right}
 .peerSummary.card{padding:6px 14px 1px}
 .peerName{display:flex;gap:8px;align-items:baseline;justify-content:space-between;padding:12px 0 7px;font-size:15px}
-.peerName small{flex:none;font-variant-numeric:tabular-nums}
+.peerName small{min-width:0;max-width:72%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:3px 12px;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.peerName small span{display:block}
 .peerName+.item{padding-top:3px}
 .list+.list:has(>.peerName){margin-top:10px}
 .peerBalance,.partialValue{justify-content:space-between}

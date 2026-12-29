@@ -51,6 +51,7 @@ final class SheetSession {
         if(values.length()!=count)throw new Problem("表格返回的范围不完整，已停止同步。");
         int core=plans?6:5;
         for(int i=0;i<core;i++)out.put(values.getJSONObject(i).getJSONArray("values"));
+        LinkedFx.attach(qry->api.send(qry,null),out.getJSONArray(4));
         if(dates)attachDates(out.getJSONArray(3),values.getJSONObject(core).optJSONArray("values"),
             values.getJSONObject(core+1).optJSONArray("values"));
         return out;

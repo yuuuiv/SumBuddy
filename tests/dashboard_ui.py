@@ -90,18 +90,25 @@ def run(b,assets,width,tone):
     assert p.locator('.pgrid.five small').count()==5
     tap('perfMode','1')
     tap('perfTab','1')
-    assert p.locator('.pgrid button').count()==12
+    start=js('Returns.calendarStart(db)')
+    now=js('L.day()')
+    months=int(now[5:7])-(int(start[5:7])-1 if now[:4]==start[:4] else 0)
+    assert p.locator('.pgrid button').count()==months
     tap('perfTab','2')
     assert p.locator('.pgrid button').count()>=1
     tap('perfTab','3')
     tap('perfPreset','5')
-    p.fill('#perfFrom',js('L.day(-3)'))
+    p.fill('#perfFrom',max(start,js('L.day(-3)')))
     tap('perfApply')
     tap('perfPreset','0')
     tap('perfScope','0')
     tap('perfTab','0')
-    tap('moveMonth','-1')
-    tap('moveMonth','1')
+    assert p.locator('#monthJump').get_attribute('min')==start[:7]
+    if now[:7]==start[:7]:
+        assert p.locator('[data-act="moveMonth"][data-id="-1"]').is_disabled()
+    else:
+        tap('moveMonth','-1')
+        tap('moveMonth','1')
     tap('allocation')
     expect('allocation')
     assert p.locator('.assetRing circle').count()==p.locator('.assetKey').count()

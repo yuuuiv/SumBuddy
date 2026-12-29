@@ -30,6 +30,10 @@ final class MarketHistory {
         return out.toString();
     }
     static String fetch(String symbols) throws Exception {
+        return fetch(symbols,50);
+    }
+    static String fetch(String symbols,int size) throws Exception {
+        if(size<50||size>300||size%50!=0)return "";
         if(symbols==null||symbols.length()>1500)return "";
         Set<String> keys=new LinkedHashSet<>();
         for(String code:symbols.split(",")){
@@ -65,11 +69,26 @@ final class MarketHistory {
                 }
                 return series.toString();
             }
-            String url;
+            if(k.startsWith("wm")){
+                // The bank can cap a requested page at ten rows. Stop at the
+                // opening window, a repeated page or the first unavailable page.
+                String url="https://www.bocwm.cn/webApi/cms/productNetWorth/getNetWorthByCode?productCode="+code+"&pageNo=";
+                Set<String> seen=new LinkedHashSet<>();
+                int received=0;
+                for(int page=1;page<=6&&seen.size()<Math.min(size,60);page++){
+                    try{
+                        JSONObject body=new JSONObject(Quotes.get(url+page+"&pageSize=10","UTF-8"));
+                        String rows=parse(k,body);
+                        if(rows.isEmpty()||!seen.addAll(Arrays.asList(rows.split("\\n"))))break;
+                        received+=body.getJSONArray("data").length();
+                        if(received>=body.optInt("total",Integer.MAX_VALUE))break;
+                    }catch(Exception unavailable){break;}
+                }
+                return seen.isEmpty()?"":String.join("\n",seen)+"\n";
+            }
             String symbol=k.startsWith("us")?listings.get(k):k;
             if(symbol==null)return "";
-            if(k.startsWith("wm"))url="https://www.bocwm.cn/webApi/cms/productNetWorth/getNetWorthByCode?productCode="+code+"&pageNo=1&pageSize=100";
-            else url="https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param="+symbol+",day,,,300,";
+            String url="https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param="+symbol+",day,,,"+size+",";
             return parse(symbol,new JSONObject(Quotes.get(url,"UTF-8")));
         });
         ExecutorService pool=Executors.newFixedThreadPool(5);

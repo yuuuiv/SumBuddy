@@ -355,11 +355,11 @@ public final class MainActivity extends Activity {
             return true;
         }
         private final java.util.concurrent.atomic.AtomicBoolean loadingHistory=new java.util.concurrent.atomic.AtomicBoolean();
-        @JavascriptInterface public boolean priceHistory(String symbols,String pages) {
+        @JavascriptInterface public boolean priceHistory(String symbols,String pages,int size) {
             if(!sheets.enabled()||!loadingHistory.compareAndSet(false,true))return false;
             prices.execute(()->{
                 String result="";
-                try{result=MarketHistory.fetch(symbols);}catch(Exception ignored){}
+                try{result=MarketHistory.fetch(symbols,size);}catch(Exception ignored){}
                 final String data=result;
                 if(!prices.isShutdown())runOnUiThread(()->{
                     if(isDestroyed()||prices.isShutdown())return;

@@ -11,19 +11,21 @@ const PerformanceUI=(()=>{
  const monthEnd=d=>iso(+d.slice(0,4),+d.slice(5,7),0);
  const cap=d=>d>L.day()?L.day():d;
  const wide=(name,v)=>'<div class="spread"><span>'+esc(name)+'</span><strong class="num">'+v+'</strong></div>';
- let state,source,prices,today,cache=new Map(),cash=false,selected='';
+ let state,source,prices,today,firstDay,cache=new Map(),cash=false,selected='';
+ const since=d=>d<firstDay?firstDay:d;
  function reset(){state={day:L.day(),start:L.day(),end:L.day(),month:mon(L.day()),preset:0,tab:0,rate:false,scope:0}}
  function entry(day){
-   if(day>today)return null;
+   if(day<firstDay||day>today)return null;
    if(!cache.has(day))cache.set(day,I.snapshot(db,day,m,prices));
    return cache.get(day);
  }
  function days(start,end){
    const a=[];
-   for(let d=start;d<=end;d=R.dayAdd(d,1))a.push(entry(d));
+   for(let d=since(start);d<=cap(end);d=R.dayAdd(d,1))a.push(entry(d));
    return a;
  }
  function aggregate(start,end,scope=state.scope){
+   start=since(start);end=cap(end);
    const parts=days(start,end),n=parts.length;
    const items=parts.map(x=>scope?x.groups[scope-1]:x).filter(x=>x.rows.length);
    if(!items.length)return null;
@@ -45,19 +47,25 @@ const PerformanceUI=(()=>{
  function contribution(start,end){
    const parts=days(start,end),len=parts.length;
    const groups=parts[0].groups.map((g,i)=>{
-     if(len===1)return {...g,focus:!!state.scope};
+     if(len===1)return {...g,day:start,focus:!!state.scope};
      const map=new Map(),result=aggregate(start,end,i+1);
      for(const day of parts)for(const x of day.groups[i].rows){
        if(!map.has(x.id))map.set(x.id,{id:x.id,base:x.base,range:true,cny:0,count:0});
        const row=map.get(x.id);
        row.cny=L.round(row.cny+x.cny);row.count++;
+       if(g.key==='fx'){
+         row.trail??=[];
+         row.trail.push({...x,day:day.day});
+         if(x.approx)row.inferred=L.round((row.inferred||0)+x.spot);
+         row.execution=L.round((row.execution||0)+x.execution);
+       }
        if(g.key==='wealth'&&x.id.startsWith('p:'))row.navDate=x.navDate||x.at;
        if(x.traded)row.base=null;
        row.annual=i>=3&&row.count<len?null:R.annual(row.cny,row.base,len);
      }
      const rows=[...map.values()].sort((a,b)=>Math.abs(b.cny)-Math.abs(a.cny));
      return {key:g.key,label:g.label,rows,missing:[],pending:[],range:true,focus:!!state.scope,
-       partial:result?.partial,count:result?.count||0,annual:result?.annual,total:result?.amount||0};
+       estimate:result?.estimate,partial:result?.partial,count:result?.count||0,annual:result?.annual,total:result?.amount||0};
    });
    return state.scope?[groups[state.scope-1]]:groups;
  }
@@ -86,7 +94,7 @@ const PerformanceUI=(()=>{
    return '无当日记录';
  }
  function strip(name,options,active,cls='perfTabs'){
-   return '<div class="'+cls+'" role="group">'+options.map((label,i)=>'<button type="button" data-act="'+name+'" data-id="'+i+
+   return '<div class="'+cls+'" role="group">'+options.map((label,i)=>!label?'':'<button type="button" data-act="'+name+'" data-id="'+i+
      '" aria-pressed="'+(i===active)+'">'+esc(label)+'</button>').join('')+'</div>';
  }
  function display(v,compact){
@@ -97,13 +105,15 @@ const PerformanceUI=(()=>{
    const body=a>=10000&&compact?(a/1e4).toFixed(a>=1e5?0:1)+'万':a.toFixed(compact&&state.rate&&a>=100?0:2);
    return s+body+(state.rate?'%':'');
  }
- function tile(label,start,end,compact=false,outside=false){
-   const future=start>today,v=future||outside?null:aggregate(start,cap(end));
-   const selected=start===state.start&&cap(end)===state.end,within=!outside&&start>=state.start&&end<=state.end;
-   const cls='pcell '+(v?.partial?'partial ':'')+(outside?'aside':v?tint(v.amount):'')+(display(v,compact).length>6?' narrowNumber':'')+(within?' within':'')+(selected?' chosen':'');
+ function tile(label,start,end,compact=false){
+   if(end<firstDay)return '';
+   start=since(start);
+   const future=start>today,v=future?null:aggregate(start,cap(end));
+   const selected=start===state.start&&cap(end)===state.end,within=start>=state.start&&end<=state.end;
+   const cls='pcell '+(v?.partial?'partial ':'')+(v?tint(v.amount):'')+(display(v,compact).length>6?' narrowNumber':'')+(within?' within':'')+(selected?' chosen':'');
    const full=label+' '+start+(v?' '+(v.partial?'已知部分 ':'')+signed(v.amount)+(v.annual!=null?' 年化 '+pct(v.annual):''):' 暂无数据');
    return '<button type="button" class="'+cls+'" aria-pressed="'+selected+'" aria-label="'+esc(full)+'" data-act="pickPeriod" data-id="'+start+'|'+end+
-     '"'+(future||outside?' disabled':'')+'><span>'+esc(label)+'</span>'+(future||outside?'':'<b>'+display(v,compact)+'</b>')+'</button>';
+     '"'+(future?' disabled':'')+'><span>'+esc(label)+'</span>'+(future?'':'<b>'+display(v,compact)+'</b>')+'</button>';
  }
  function calendar(delta){
    const {month,scope,tab,rate}=state,year=+month.slice(0,4),mo=+month.slice(5,7);
@@ -117,45 +127,54 @@ const PerformanceUI=(()=>{
      for(let j=0;j<size;j++){
        if(five&&j%7>=5)continue;
        const d=R.dayAdd(month,j-offset);
-       grid+=tile(String(+d.slice(-2)),d,d,!five,d<month||d>last);
+       grid+=d<month||d>last?'<span aria-hidden="true"></span>':tile(String(+d.slice(-2)),d,d,!five);
      }
      grid+='</div>';
    }else if(tab===1){
-     first=year+'-01-01';last=year+'-12-31';name=year+' 年';
-     grid='<div class="pgrid multi">'+Array.from({length:12},(_,i)=>tile(i+1+' 月',iso(year,i,1),iso(year,i+1,0))).join('')+'</div>';
+     first=since(year+'-01-01');last=cap(year+'-12-31');name=year+' 年';
+     grid='<div class="pgrid multi">';
+     for(let i=+first.slice(5,7)-1;i<+last.slice(5,7);i++)grid+=tile(i+1+' 月',iso(year,i,1),iso(year,i+1,0));
+     grid+='</div>';
    }else if(tab===2){
      const y=+today.slice(0,4);
      name='年度记录';first=y+'-01-01';last=today;
-     const years=new Set([y,...[db.asof,...(db.valuationDays||[]).map(x=>x.day),...Object.values(db.series||{}).map(x=>x[0]?.[0])].filter(Boolean).map(d=>+d.slice(0,4))]);
-     grid='<div class="pgrid multi">'+[...years].sort((a,b)=>b-a).map(i=>tile(i+' 年',i+'-01-01',i+'-12-31')).join('')+'</div>';
+     grid='<div class="pgrid multi">';
+     for(let i=y;i>=+firstDay.slice(0,4);i--)grid+=tile(i+' 年',i+'-01-01',i+'-12-31');
+     grid+='</div>';
    }else{
      name='区间变动';first=state.start;last=state.end;
-     grid='<div class="pgrid multi">'+[7,30,90,180,365].map(n=>tile('近 '+n+' 天',L.day(1-n),today)).join('')+
+     grid='<div class="pgrid multi">'+[7,14,30,90,180,365].filter(n=>L.day(1-n)>=firstDay).map(n=>tile('近 '+n+' 天',L.day(1-n),today)).join('')+
        btn('perfPreset','自定义','pcell',5)+'</div>';
    }
-   const sum=aggregate(first,cap(last)),canNext=last<today;
+   const sum=aggregate(first,cap(last)),canNext=last<today,canPrev=first>firstDay;
    const move=(i,label,disabled)=>'<button type="button" data-act="moveMonth" data-id="'+i+'" aria-label="'+label+'"'+(disabled?' disabled':'')+'>'+ic(i<0?'back':'next')+'</button>';
-   const nav=tab<2?move(-1,'上'+(tab?'一年':'个月'),year<=2000)+'<label class="monthJump">'+name+
-     '<input id="monthJump" type="month" min="2000-01" max="'+today.slice(0,7)+'" value="'+month.slice(0,7)+'" aria-label="跳转月份"></label>'+move(1,'下'+(tab?'一年':'个月'),!canNext):name;
+   const nav=tab<2?move(-1,'上'+(tab?'一年':'个月'),!canPrev)+'<label class="monthJump">'+name+
+     '<input id="monthJump" type="month" min="'+firstDay.slice(0,7)+'" max="'+today.slice(0,7)+'" value="'+month.slice(0,7)+'" aria-label="跳转月份"'+(!canPrev&&!canNext?' disabled':'')+'></label>'+move(1,'下'+(tab?'一年':'个月'),!canNext):name;
    return '<section class="card perfCal" aria-label="估值变化日历">'+strip('perfTab',tabs,tab)+
      '<div class="spread calBar">'+strip('perfMode',['变动额','年化率'],+rate,'pseg')+'<div class="calNav">'+nav+'</div></div>'+
      grid+(tab<2?'<div class="calFoot"><span>'+name+(sum?.partial?'已知小计':'合计')+'</span>'+(sum?delta(sum.amount)+(sum.annual!=null?'<small>年化 '+pct(sum.annual)+'</small>':''):'—')+'</div>':'')+
-     '<div class="calKey">'+(sum?sum.count+' 天有记录 · ':'')+'— 缺数据'+(sum?.partial?' · 圆点表示仅部分数据':'')+(five?' · 工作日':' · 含周末')+'</div></section>';
+     '<div class="calKey">'+(sum?sum.count+' 天有记录 · '+(sum.estimate?'含估算 · ':''):'')+'— 缺数据'+(sum?.partial?' · 圆点表示仅部分数据':'')+(five?' · 工作日':' · 含周末')+'</div></section>';
  }
  function render(section,delta){
+   firstDay=R.calendarStart(db);
+   if(firstDay>L.day())return head('估值变化日历')+empty('账本的起始月份还未到');
    if(!state||today&&today!==L.day())reset();
+   if(state.start<firstDay||state.month<firstDay)reset();
    if(source!==db||today!==L.day()){source=db;today=L.day();prices=I.history(db);cache.clear()}
    const {start,end,scope,preset}=state,result=aggregate(start,end);
    const current=start===today;
    const dates=start===end?end:start+' 至 '+end;
    const titleText=scope===5?labels[scope]:scope?labels[scope]+'估值变动':'全账本估值变动';
    const actions=btn('allocation','持仓分析 '+ic('next'));
-   const custom=preset===5?'<div class="card perfRange"><label>起始日<input type="date" id="perfFrom" value="'+start+'" max="'+today+'"></label>'+
-     '<label>截止日<input type="date" id="perfTo" value="'+end+'" max="'+today+'"></label>'+btn('perfApply','查看','soft')+'</div>':'';
+   const custom=preset===5?'<div class="card perfRange"><label>起始日<input type="date" id="perfFrom" value="'+start+'" min="'+firstDay+'" max="'+today+'"></label>'+
+     '<label>截止日<input type="date" id="perfTo" value="'+end+'" min="'+firstDay+'" max="'+today+'"></label>'+btn('perfApply','查看','soft')+'</div>':'';
+   const options=presets.slice();
+   if(firstDay===mon(today))options[3]='';
+   if(L.day(-364)<firstDay)options[4]='';
    const pull=WealthUI.canRead()&&(!db.returnBasis||!db.returnBasis.closes.some(b=>b.day===L.day(-1)));
    const prompt=btn('wealthRead','从表格补齐估值依据 '+ic('next'),'soft full mt');
    return head('估值变化日历',btn('quotes','估值与汇率'))+'<div class="perf" data-ledger-day="'+today+'">'+
-     strip('perfPreset',presets,preset,'pPresets')+custom+
+     strip('perfPreset',options,preset,'pPresets')+custom+
      '<section class="card folioTotal perfHero"><div class="spread"><strong>'+titleText+'</strong>'+actions+'</div>'+
      '<small>'+dates+'</small><div class="perfNum"><div class="total">'+(result?delta(result.amount):'—')+'</div>'+
      '<span class="pRate">单利年化 <b>'+pct(result?.annual)+'</b></span></div>'+
@@ -168,10 +187,13 @@ const PerformanceUI=(()=>{
      (!db.demo&&typeof App.priceHistory==='function'&&SheetUI.enabled()?btn('pastQuotes','<span id="pastStatus">'+esc(Pricing.historyNote()||'补历史行情')+'</span>'):'')+'</div>'+
      (!pull&&WealthUI.canRead()?prompt:'')+
      '<details class="how"><summary>估值变化和年化怎么算</summary>'+
+     '<p>从账本起始月 '+firstDay+' 开始统计。更早的收盘价、净值及汇率只作期初参考，不计入变动额或年化天数。</p>'+
      '<p>全账本汇总五项。空白和横线不当作零。A 股按北京时间，美股按美东交易日。历史用未复权收盘价差乘期初股数，按已登记的买卖倒推股数。同日成交按成交价计入价差，结息单列。首次记录以前按持仓不变估算，未登记的分红和费用可能造成差额。</p>'+
      '<p>基金按净值日计入。银行理财在两次净值间按自然日均摊，未披露的日期不外推。银行给出的当日收益优先。定存从起息日算到到期前一天。余额宝按已登记发放金额计入。以上均不增加流水。</p>'+
-     '<p>汇率变动＝前日外币净额 × 中行现汇卖出价之差。历史采用汇率吧留存的北京时间 23:00 中行采样，非银行收盘价。今日采样前用最新牌价暂估。缺前日净额时按邻近记录、已登记流水和持仓估算。外币变动按该日卖出价折算。缺牌价不计入。</p>'+
-     '<p>单利年化＝期间变动额 ÷ 期初金额 × 365 ÷ 区间自然日数。全账本用前日留存净资产，分类用期初市值，A 股含可识别的券商现金。短期年化可能很大，不能预测未来收益。资料不足时显示横线。</p></details></div>';
+     '<p>汇率变动＝留存外币的牌价变动＋换汇成交差额。前日净额含外币现金、投资市值，扣除同币种负债。缺少盘点时，用相邻记录、已记流水和历史市值推算。点开币种可逐日核对。</p>'+
+     '<p>留存部分用前日净额扣掉当天卖出的期初外币，乘两天中行现汇卖出价之差，再除以 100。卖出部分用实际到账人民币减去前日折算值。新买入用当日折算值减去实际付款。当日买卖同一笔外币，按实际收付差额计算。外币互换只在转出币种列一次。只认两端金额可核对的交易，不重复计本金。</p>'+
+     '<p>每 100 单位外币的人民币牌价取自汇率吧留存的中行北京时间 23:00 采样。当天采样前用最新牌价暂估。其他外币资产的价格变动按当日卖出价折算。缺牌价不计入。</p>'+
+     '<p>单利年化＝期间变动额 ÷ 期初金额 × 365 ÷ 区间自然日数。全账本用前日留存净资产，汇率用期初各币种净额折人民币后绝对值之和，其余分类用期初市值。A 股含可识别的券商现金。短期年化可能很大，不能预测未来收益。资料不足时显示横线。</p></details></div>';
  }
 
  const palette=['#5966bf','#28a28c','#e89a54','#9a76c6','#52a0d0','#d46a74','#91b156','#a17b61','#8093a6','#c39849'];
@@ -189,6 +211,8 @@ const PerformanceUI=(()=>{
    const t=x.t,b=t?.purchase||x.origin;
    let info='';
    if(t)info='<small class="fund">'+esc(t.c)+' · '+Dashboard.units(t,x.ccy)+'</small>';
+   const income=t?.wm&&R.latestIncome(m,t,L.day());
+   if(income)info+=wide(short(income.paid)+' 银行最新收益',signed(income.payout,x.ccy));
    if(x.cost!=null){
      const gain=L.round(x.gain??(x.value-x.cost));
      const days=b?R.span(b.start,(x.at||Market.latest(t).at).slice(0,10)):0;
@@ -233,6 +257,7 @@ const PerformanceUI=(()=>{
  }
  function choose(start,end,preset=-1){
    if(!Market.validDate(start)||!Market.validDate(end)||start>end||end>today||R.span(start,end)>1095)throw Error('请选择不超过三年且不晚于今天的区间');
+   if(start<firstDay)throw Error('估值记录从 '+firstDay+' 开始');
    Object.assign(state,{start,end,preset,month:mon(end)});
  }
  function act(k,d){
@@ -253,7 +278,7 @@ const PerformanceUI=(()=>{
       const i=+d;
       if(i===5){state.preset=i;break}
       const f=i===4?{start:L.day(-364),end:today}:Period.dates(i?presets[i]:'今天',today);
-      choose(f.start,f.end,i);state.tab=0;break;
+      choose(since(f.start),f.end,i);state.tab=0;break;
     }
     case 'perfApply':choose($('#perfFrom').value,$('#perfTo').value,5);break;
     case 'pickPeriod':{
@@ -261,7 +286,7 @@ const PerformanceUI=(()=>{
     }
     case 'moveMonth':{
       const y=+state.month.slice(0,4),i=+state.month.slice(5,7)-1;
-      state.month=mon(cap(iso(y,i+(state.tab?12:1)*Number(d),1)));break;
+      state.month=mon(since(cap(iso(y,i+(state.tab?12:1)*Number(d),1))));break;
     }
     case 'perfScope':state.scope=+d;break;
     case 'perfMode':state.rate=!!+d;break;
@@ -273,7 +298,8 @@ const PerformanceUI=(()=>{
  document.addEventListener('change',e=>{
    if(e.target.id!=='monthJump'||!e.target.value)return;
    const d=e.target.value+'-01';
-   if(Market.validDate(d)&&d<=today){state.month=d;goto(page,false)}
+   if(Market.validDate(d)&&d>=firstDay&&d<=today){state.month=d;goto(page,false)}
+   else e.target.value=state.month.slice(0,7);
  });
  return {act,render,reason,reset,pct,itemName,allocation,wallet};
 })();

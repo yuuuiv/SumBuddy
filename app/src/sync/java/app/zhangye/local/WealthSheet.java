@@ -7,6 +7,8 @@ import org.json.*;
 
 /** Explicit, read-only preview. Never expose a whole row or unrelated account notes. */
 final class WealthSheet {
+    private static final Pattern OPEN=Pattern.compile("外币期初[\\s　]+(20\\d\\d-\\d\\d-\\d\\d)，(?:美元|港元|日元|韩元)净额 (USD|HKD|JPY|KRW) (-?\\d{1,12}(?:\\.\\d{1,2})?)。");
+    private static final Pattern MARK=Pattern.compile("银行(净值|收益)记录[\\s　]*净值日 (20\\d\\d-\\d\\d-\\d\\d)，单位净值 (\\d{1,5}\\.\\d{1,8})(?:，收益日 (20\\d\\d-\\d\\d-\\d\\d)，最新收益 USD (-?\\d{1,10}\\.\\d{2}))?。");
     private static final Pattern REF=Pattern.compile("工银披露页\\s*ID\\s*(\\d{22})，登记编码\\s*(Z\\d{13})");
     private static final Pattern BUY=Pattern.compile("购买日 (20\\d\\d-\\d\\d-\\d\\d)，确认日 (20\\d\\d-\\d\\d-\\d\\d)，本金 USD ([0-9.]{1,15})，确认份额 ([0-9.]{1,15})，确认净值 ([0-9.]{1,12})");
     private static final Pattern SUBSCRIPTION=Pattern.compile("申请日 (20\\d\\d-\\d\\d-\\d\\d)，确认日 (20\\d\\d-\\d\\d-\\d\\d)，本金 CNY (\\d+\\.\\d+)，份额 (\\d+\\.\\d+)，净值 (\\d+\\.\\d+)");
@@ -35,7 +37,7 @@ final class WealthSheet {
         for(String range:new String[]{"'账户余额'!A7:F100","'账户余额'!L7:M100","'持仓明细'!B5:N100"})
             q.append("ranges=").append(URLEncoder.encode(range,"UTF-8")).append("&");
         String fields="fields="+URLEncoder.encode("sheets(properties(title),data(startColumn,rowData(values(effectiveValue,note))))","UTF-8");
-        String optional="ranges="+URLEncoder.encode("'收支流水'!A5:D1205","UTF-8")+"&"+"ranges="+URLEncoder.encode("'收盘跟踪'!B14:D450","UTF-8")+"&ranges="+URLEncoder.encode("'收盘跟踪'!Q14:AB450","UTF-8")+"&";
+        String optional="ranges="+URLEncoder.encode("'收支流水'!A5:E1205","UTF-8")+"&ranges="+URLEncoder.encode("'收支流水'!H5:K1205","UTF-8")+"&ranges="+URLEncoder.encode("'收支流水'!P5:P1205","UTF-8")+"&"+"ranges="+URLEncoder.encode("'收盘跟踪'!B14:D450","UTF-8")+"&ranges="+URLEncoder.encode("'收盘跟踪'!Q14:AB450","UTF-8")+"&";
         try{return extract(api.send(q.toString()+optional+fields,null));}
         catch(SheetSession.Rejected e){
             if(e.status!=400)throw e;
@@ -49,8 +51,9 @@ final class WealthSheet {
         if("KRW 汇率".equals(text(fx,0,10)))headers[10]="KRW 汇率";
         for(int j=0;j<headers.length;j++)if(!headers[j].isEmpty()&&!headers[j].equals(text(fx,0,j)))return out;
         for(int i=1;i<fx.length();i++){
-            double date=number(fx,i,8);
-            if(date<=0||number(capital,i,0)<date)continue;
+            // Net balances belong to the time of the inventory, even if the quote was older.
+            double date=number(capital,i,0);
+            if(date<=0||date<number(fx,i,8))continue;
             JSONObject item=new JSONObject().put("at",date).put("net",number(capital,i,2));
             int j=0;
             for(String code:new String[]{"USD","HKD","JPY","KRW"}){
@@ -64,8 +67,31 @@ final class WealthSheet {
         }
         return out;
     }
+    // Only posted cross-currency transfers with both actual amounts are
+    // valuation inputs. Do not export free text or create ledger movements.
+    private static JSONArray conversions(JSONArray names,JSONArray rows,JSONArray posts,JSONArray ids)throws Exception{
+        JSONArray out=new JSONArray();
+        if(rows==null||posts==null||ids==null||!"日期".equals(text(rows,0,0))||!"账户".equals(text(rows,0,1))||
+            !"原币金额".equals(text(rows,0,2))||!"类型".equals(text(rows,0,3))||!text(rows,0,4).startsWith("转入账户")||
+            !"状态".equals(text(posts,0,0))||!"付款增减".equals(text(posts,0,1))||!"转入额".equals(text(posts,0,2))||
+            !"币种".equals(text(posts,0,3))||!"交易编号".equals(text(ids,0,0)))return out;
+        java.util.Map<String,String> currencies=new java.util.HashMap<>();
+        for(int i=1;i<names.length();i++)currencies.put(text(names,i,0),text(names,i,4));
+        for(int i=1;i<rows.length();i++){
+            String type=text(rows,i,3),id=text(ids,i,0),account=text(rows,i,1),target=text(rows,i,4);
+            String from=text(posts,i,3),to=currencies.get(target);
+            double sent=number(rows,i,2),received=number(posts,i,2);
+            long date=(long)number(rows,i,0);
+            if(!("转账".equals(type)||"还款".equals(type))||!"已入账".equals(text(posts,i,0))||id.isEmpty()||id.length()>120||
+               date<=25569||date>=109574||!from.equals(currencies.get(account))||to==null||from.equals(to)||
+               sent<=0||number(posts,i,1)!=-sent||received<=0)continue;
+            out.put(new JSONObject().put("id",id).put("date",java.time.LocalDate.ofEpochDay(date-25569).toString())
+                .put("account",account).put("target",target).put("ccy",from).put("amount",sent).put("to",to).put("received",received));
+        }
+        return out;
+    }
     static JSONObject extract(JSONObject raw)throws Exception{
-        JSONArray sheets=raw.getJSONArray("sheets"),names=null,terms=null,products=null,fx=null,capital=null,ledger=null;
+        JSONArray sheets=raw.getJSONArray("sheets"),names=null,terms=null,products=null,fx=null,capital=null,ledger=null,posts=null,ids=null;
         for(int i=0;i<sheets.length();i++){
             JSONObject sheet=sheets.getJSONObject(i);
             String title=sheet.getJSONObject("properties").getString("title");
@@ -77,6 +103,8 @@ final class WealthSheet {
                 if("账户余额".equals(title)&&col==11)terms=block.optJSONArray("rowData");
                 if("持仓明细".equals(title)&&col==1)products=block.optJSONArray("rowData");
                 if("收盘跟踪".equals(title)&&col==1)capital=block.optJSONArray("rowData");
+                if("收支流水".equals(title)&&col==7)posts=block.optJSONArray("rowData");
+                if("收支流水".equals(title)&&col==15)ids=block.optJSONArray("rowData");
                 if("收支流水".equals(title)&&col==0)ledger=block.optJSONArray("rowData");
                 if("收盘跟踪".equals(title)&&col==16)fx=block.optJSONArray("rowData");
             }
@@ -84,6 +112,7 @@ final class WealthSheet {
         if(names==null||terms==null||products==null||!"记账账户".equals(text(names,0,0))||
            !"到期日".equals(text(terms,0,0))||!"来源及备注".equals(text(terms,0,1)))
             throw new SheetSession.Problem("未找到匹配的定存和持仓明细表头。");
+        JSONArray openings=new JSONArray();
         JSONArray deposits=new JSONArray(),funds=new JSONArray(),payouts=new JSONArray(),wallet=new JSONArray(),costs=new JSONArray(),origins=new JSONArray(),dividends=new JSONArray();
         if(ledger!=null&&"日期".equals(text(ledger,0,0))&&"账户".equals(text(ledger,0,1))&&
            "原币金额".equals(text(ledger,0,2))&&"类型".equals(text(ledger,0,3))){
@@ -97,6 +126,9 @@ final class WealthSheet {
             String account=text(names,i,0);
             JSONObject first=cell(names,i,0);
             String note=first==null?"":first.optString("note","");
+            Matcher opening=OPEN.matcher(note);
+            while(opening.find()&&openings.length()<500)if(opening.group(2).equals(text(names,i,4)))
+                openings.put(new JSONObject().put("date",opening.group(1)).put("ccy",opening.group(2)).put("q",Double.parseDouble(opening.group(3))));
             if("CNY".equals(text(names,i,4))&&"证券账户可取现金".equals(text(names,i,3))){
                 Matcher interest=INTEREST.matcher(note);
                 while(interest.find())payouts.put(new JSONObject().put("name",account).put("date",interest.group(1)).put("amount",Double.parseDouble(interest.group(2))));
@@ -113,10 +145,34 @@ final class WealthSheet {
             deposits.put(new JSONObject().put("name",text(names,i,0)).put("ccy",text(names,i,4))
                 .put("principal",number(names,i,5)).put("end",number(terms,i,0)).put("terms",hint));
         }
+        JSONArray bankMarks=new JSONArray();
         for(int i=0;i<products.length();i++){
             String ticker=text(products,i,0);
             JSONObject first=cell(products,i,0);
             String note=first==null?"":first.optString("note","");
+            boolean icbc="中国工商银行".equals(text(products,i,12))&&"USD".equals(text(products,i,3))&&text(products,i,1).startsWith("工银理财");
+            if(ticker.matches("[A-Z0-9]{6,20}")&&number(products,i,2)>0&&(icbc||STATEMENT.matcher(note).find())){
+                Matcher mark=MARK.matcher(note);
+                while(mark.find()&&bankMarks.length()<1500){
+                    if("收益".equals(mark.group(1))!=(mark.group(4)!=null))continue;
+                    JSONObject data=new JSONObject().put("c",ticker).put("q",number(products,i,2))
+                        .put("at",mark.group(2)).put("nav",Double.parseDouble(mark.group(3)));
+                    if(mark.group(4)!=null)data.put("paid",mark.group(4)).put("payout",Double.parseDouble(mark.group(5)));
+                    bankMarks.put(data);
+                }
+                // A quoted zero is a real observation. Never infer one from a blank cell.
+                if(icbc&&number(products,i,10)>25569&&number(products,i,10)<109574&&number(products,i,4)>0){
+                    long serial=(long)number(products,i,10),paid=(long)number(products,i,7);
+                    JSONObject data=new JSONObject().put("c",ticker).put("q",number(products,i,2))
+                        .put("at",java.time.LocalDate.ofEpochDay(serial-25569).toString()).put("nav",number(products,i,4));
+                    if(paid>=serial&&paid<109574&&value(products,i,8).has("numberValue"))
+                        data.put("paid",java.time.LocalDate.ofEpochDay(paid-25569).toString()).put("payout",number(products,i,8));
+                    bankMarks.put(data);
+                }
+                if(!icbc&&number(products,i,10)>25569&&number(products,i,10)<109574&&number(products,i,4)>0)
+                    bankMarks.put(new JSONObject().put("c",ticker).put("q",number(products,i,2))
+                        .put("at",java.time.LocalDate.ofEpochDay((long)number(products,i,10)-25569).toString()).put("nav",number(products,i,4)));
+            }
             Matcher dividend=DIVIDEND.matcher(note);
             while(dividend.find())if(ticker.matches("[A-Z]{1,6}|\\d{6}\\.(SH|SZ)"))
                 dividends.put(new JSONObject().put("c",ticker).put("date",dividend.group(1))
@@ -132,8 +188,7 @@ final class WealthSheet {
                     .put("gain",Double.parseDouble(bank.group(7))).put("paid",bank.group(8)).put("payout",Double.parseDouble(bank.group(9))));
             if(ticker.matches("\\d{6}\\.(SH|SZ)")&&number(products,i,2)>0&&number(products,i,5)>0&&value(products,i,6).has("numberValue"))
                 costs.put(new JSONObject().put("c",ticker).put("q",number(products,i,2)).put("amount",number(products,i,5)-number(products,i,6)));
-            if(!"中国工商银行".equals(text(products,i,12))||!"USD".equals(text(products,i,3))||
-               !text(products,i,1).startsWith("工银理财"))continue;
+            if(!icbc)continue;
             JSONObject code=cell(products,i,0);
             Matcher ref=REF.matcher(code==null?"":code.optString("note",""));
             JSONObject item=new JSONObject().put("c",text(products,i,0)).put("n",text(products,i,1))
@@ -146,6 +201,7 @@ final class WealthSheet {
             funds.put(item);
         }
         return new JSONObject().put("deposits",deposits).put("products",funds)
-            .put("basis",new JSONObject().put("dividends",dividends).put("origins",origins).put("wallet",wallet).put("interest",payouts).put("fixings",fixings(capital,fx)).put("costs",costs));
+            .put("basis",new JSONObject().put("openings",openings).put("conversions",conversions(names,ledger,posts,ids))
+                .put("bankMarks",bankMarks).put("dividends",dividends).put("origins",origins).put("wallet",wallet).put("interest",payouts).put("fixings",fixings(capital,fx)).put("costs",costs));
     }
 }

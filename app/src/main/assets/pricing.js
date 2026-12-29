@@ -24,7 +24,9 @@ const Pricing=(()=>{
    if(onlyFx)fxRetryAt=now+retry;else retryAt=now+retry;
    try{
      past={...task,onlyFx,asof:db.asof};
-     if(!App.priceHistory(task.symbols,task.pages))throw Error();
+     const age=Returns.span(Returns.calendarStart(db),day);
+     const size=Math.min(300,Math.max(50,Math.ceil((age+17)/50)*50));
+     if(!App.priceHistory(task.symbols,task.pages,size))throw Error();
      historyNote='正在补历史行情';
    }catch(_){past=null;historyNote='历史行情暂不可用'}
    const n=$('#pastStatus');if(n)n.textContent=historyNote;
@@ -173,7 +175,7 @@ const Pricing=(()=>{
   return value&&value!=='暂无更新'?' · '+esc(value)+'，沿用原值':'';
  }
  function line(t){
-   const v=Market.latest(t),from=v.archive&&!t.wm?'天天基金净值':v.feed?Market.provider(t):t.last?'本机核对':'初始估值';
+   const v=Market.latest(t),from=v.fromSheet?'表格核对':v.archive&&!t.wm?'天天基金净值':v.feed?Market.provider(t):t.last?'本机核对':'初始估值';
   return '<br>'+esc(from)+' · '+esc(v.at.slice(0,16))+state(t.g+':'+Market.key(t));
  }
  function fxLine(c){

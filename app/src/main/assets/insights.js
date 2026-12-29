@@ -55,6 +55,8 @@ const Insights=(()=>{
  // Index by quote date, not the phone's fetch time. One US session can
  // straddle two Beijing dates. Old versions kept only the last tick per bucket.
  function history(d){
+   d=R.trimCache(d);
+   const startDay=R.calendarStart(d);
    const map=new Map();
    for(const b of d.valuationDays||[]){
      for(const x of b.rows){
@@ -74,10 +76,14 @@ const Insights=(()=>{
        // A bank can confirm at the subscription NAV, then publish a
        // different end-of-day NAV. Keep the cost separate from that mark.
        for(const [at,now] of points)if(!start||at>start||t.wm&&at===start)byDate.set(at,{at,now,archive:true});
-       if(origin?.at)byDate.set(origin.at,{at:origin.at,now:origin.nav,statement:true});
+       for(const x of R.bankMarks(d,t)){
+         const old=byDate.get(x.at);
+         if(!x.paid&&old)continue;
+         byDate.set(x.at,{at:x.at,now:x.nav,statement:x.paid?x:null});
+       }
        rows=[...byDate.values()].filter(v=>!start||v.at>=start);
      }else{
-       const byDate=new Map(rows.filter(x=>x.close).map(x=>[x.at.slice(0,10),x]));
+       const byDate=new Map(rows.filter(x=>x.close&&x.at.slice(0,10)>=startDay).map(x=>[x.at.slice(0,10),x]));
        for(let i=1;i<points.length;i++){
          const [at,now]=points[i],[from,close]=points[i-1];
          if(R.span(from,at)>16||Math.abs(now/close-1)>.45)continue;
@@ -116,15 +122,15 @@ const Insights=(()=>{
    const value=L.round(rows.reduce((n,x)=>n+L.round(x.q*x.now),0));
    return {rows,missing,total,value,day,at:rows.map(x=>x.at).sort().pop()};
  }
- function mainland(d,day){return stocks(d,day,'A 股',history(d),(_,x)=>ledger().round(x))}
+ function mainland(d,day){return day<R.calendarStart(d)?null:stocks(d,day,'A 股',history(d),(_,x)=>ledger().round(x))}
  const W=typeof module==='undefined'?Wealth:require('./wealth.js');
  function nav(d,t,day,quotes,convert,group){
    const id=assetId(t),ccy=d.positions[t.g].ccy,all=quotes.get(id)||[];
    // A new disclosure can split an earlier multi-day interval. Use each
    // adjacent pair once, including a confirmed opening if the bank supplied it.
    const points=all;
-   const origin=R.origin(d,t);
-   if(origin?.paid===day){
+   const origin=points.find(x=>x.statement?.paid===day)?.statement;
+   if(origin){
      const change=origin.payout;
      group.rows.push({id,ccy,statement:true,at:day,navDate:origin.at,q:t.q,now:origin.nav,
        old:origin.nav-change/t.q,change,cny:convert(ccy,change,null)});
@@ -135,8 +141,9 @@ const Insights=(()=>{
    const now=points[i-1],prior=now&&points[i];
    // An explicitly dated bank payout takes precedence over interpolating
    // the same NAV increase across the preceding interval.
-   if(now?.statement&&prior&&Math.abs((now.now-prior.now)*t.q-origin.payout)<.015){
-     group.pending.push({id,t,at:prior.at,p:prior.now,reason:'已归入 '+origin.paid.slice(5)+' 银行收益'});return;
+   if(now?.statement?.payout&&prior&&Math.abs((now.now-prior.now)*t.q-now.statement.payout)<.015){
+     const mark=day===now.at?now:prior;
+     group.pending.push({id,t,at:mark.at,p:mark.now,reason:'已归入 '+now.statement.paid.slice(5)+' 银行收益'});return;
    }
    const split=prior&&(!now?.from||prior.at>=now.from);
    const from=split?prior.at:now?.from,old=split?prior.now:now?.old;
@@ -149,12 +156,16 @@ const Insights=(()=>{
        reason:!t.wm&&now?.at===day&&days>1?'缺前一交易日净值':previous?.at===day?'缺上期净值':'待披露'});
      return;
    }
-   const q=now.q??t.q,parts=t.wm?days:1;
-   const paid=now.statement?origin.payout:0;
+   // A later NAV can span days already settled by a statement, including
+   // an explicit zero. Only distribute over the remaining calendar days.
+   const settled=t.wm?new Set(points.map(x=>x.statement?.paid).filter(d=>d>from&&d<=now.at)).size:0;
+   const q=now.q??t.q,parts=t.wm?days-settled:1;
+   const paid=now.statement?.payout||0;
    const change=fine(((now.now-old)*q-paid)/parts);
    group.rows.push({id,q,ccy,old,now:now.now,at:now.at,from,paid,parts,backcast:!t.purchase&&day<t.d.slice(0,10),change,cny:convert(ccy,change,parts===1?now:null)});
  }
  function snapshot(d,day,live,quotes=history(d)){
+   if(day<R.calendarStart(d))return null;
    const L=ledger(),b=d.valuationDays?.find(v=>v.day===day);
    const fxRows=R.exchange(d,day,live);
    const previous=d.returnBasis?.closes?.find(x=>x.day===R.dayAdd(day,-1));
@@ -201,6 +212,7 @@ const Insights=(()=>{
      if(!exchange.rows.some(x=>x.ccy===c))exchange.missing.push(c+' · '+(!rates[c]?'缺当日现汇卖出价':
        !R.fixing(d,c,R.dayAdd(day,-1))?'缺前日 23:00 卖出价':'前日外币净额不明'));
    for(const x of exchange.rows){
+     exchange.missing.push(...x.issues);
      x.base=L.round(Math.abs(x.q*x.old));
      x.annual=R.annual(x.cny,x.base,1);
    }

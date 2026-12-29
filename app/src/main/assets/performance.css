@@ -1,4 +1,11 @@
 /* Portfolio returns share the ledger's gain and loss colours. */
+.valGroup .fxTrail{margin:0}
+.fxTrail+.fxTrail,.fxDays{border-top:1px solid var(--line)}
+.valGroup .fxTrail summary{font-size:15px}
+.valGroup .fxTrail summary small{line-height:1.6}
+.fxTotals,.fxDeal{margin:10px 0;background:var(--tint);border-radius:12px;padding:10px 12px;line-height:1.65;font-size:13px}
+.fxDays{max-height:64vh;overflow:auto;overscroll-behavior:contain;padding:0 9px}
+.fxDays .changeLine .changePrice{font-size:14px}
 .perf,.assetKey,.distribution,.assetPart{font-variant-numeric:tabular-nums}
 .pPresets,.perfTabs,.pScopes,.pseg{display:flex;align-items:stretch;min-width:0}
 .pPresets button,.pScopes button,.perfTabs button,.pseg button{flex:1 0 auto;position:relative;color:var(--muted);font-size:14px;font-weight:500;white-space:nowrap}
@@ -41,7 +48,7 @@
 .multi .pcell{min-height:60px}
 .pcell.gain{background:var(--up);color:var(--green)}
 .pcell.loss{background:var(--dn);color:var(--red)}
-.pcell.aside{background:transparent}
+.pgrid.multi .pcell:only-child{grid-column:1/-1}
 .pcell.within{box-shadow:inset 0 0 0 1px var(--blue)}
 .pcell.chosen{background:var(--blue);color:var(--cta);box-shadow:none}
 .pcell.chosen span{color:inherit}

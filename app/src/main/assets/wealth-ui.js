@@ -51,7 +51,10 @@ const WealthUI=(()=>{
    const {added,skips,kept}=preview;
    const rows=added.map(({term,t,before,basis})=>{
      if(basis)return '<div class="changeLine"><strong>估值和持仓依据</strong><small class="fund">收盘参考 '+basis.closes.length+' 天 · 持仓成本 '+basis.costs.length+' 项</small>'+
+       (basis.openings||[]).map(x=>'<div>'+esc(x.date+' '+x.ccy)+' 期初净额 '+money(x.q,x.ccy)+'</div>').join('')+
+       (basis.conversions||[]).map(x=>'<div>'+esc(x.date)+' 换汇 '+money(x.amount,x.ccy)+' → '+money(x.received,x.to)+'</div>').join('')+
        (basis.origins||[]).map(x=>'<div>'+esc(x.c+' · '+x.start)+' · 本金 '+money(x.principal,x.at?'USD':'CNY')+(x.at?'<br>银行参考市值 '+money(x.value,'USD')+' · '+x.at:'')+'</div>').join('')+
+       (basis.bankMarks||[]).filter(x=>x.paid).map(x=>'<div>'+esc(x.c+' · 净值日 '+x.at)+'<br>'+esc(x.paid)+' 银行收益 '+signed(x.payout,'USD')+'</div>').join('')+
        (basis.dividends||[]).map(x=>'<div>'+esc(x.date+' '+x.c)+' 股息 '+money(x.amount,x.ccy)+'</div>').join('')+
        basis.interest.map(x=>'<div>'+esc(x.date+' '+x.name)+' 利息 '+money(x.amount)+'</div>').join('')+
        basis.wallet.map(x=>'<div>'+esc(x.name+' · '+x.fund)+' '+money(x.amount)+'</div>').join('')+'</div>';
@@ -63,7 +66,7 @@ const WealthUI=(()=>{
    return head('核对理财资料')+(rows?list(rows):empty('暂无可补齐的理财资料'))+
      (kept.length?note(kept.map(esc).join('<br>')):'')+(skips.length?note(skips.map(esc).join('<br>'),true):'')+
      note(preview.photo?'将份额和净值补入原持仓，不重复增加本金。截图不含披露编号，可从表格补齐后自动查询。':
-       '只补充本机的存期、理财资料和估值依据。保留较新的净值，不增加现金或收入，不回写表格。')+
+       '只补充本机的存期、理财资料和估值依据。换汇按流水编号核对，只用于计算差额。保留较新的净值，不增加现金或收入，不回写表格。')+
      (rows?rowActions('back','wealthSave','确认补齐 '+added.length+' 项'):'');
  }
  function act(k,id){

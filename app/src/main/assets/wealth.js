@@ -90,9 +90,9 @@ const Wealth=(()=>{
      if(basis){
        added.push({basis});data={...data,returnBasis:basis};
        if(data.securities)data.securities=data.securities.map(t=>{
-         const v=R.origin(data,t);
+         const v=R.bankMarks(data,t).at(-1);
          if(!v?.at||!t.wm||data.manualMarks?.[t.g]||v.at<=M.latest(t).at||Math.abs(v.nav/M.latest(t).p-1)>.08)return t;
-         return {...t,last:{at:v.at,p:v.nav}};
+         return {...t,last:{at:v.at,p:v.nav,fromSheet:true}};
        });
      }
    }

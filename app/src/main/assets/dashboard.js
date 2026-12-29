@@ -118,7 +118,7 @@ const Dashboard=(()=>{
    const day=L.day(),s=I.snapshot(db,day,m);
    const label='<span class="trendIcon">'+plot+'</span><span class="flex">全账本估值变动</span>';
    return '<div class="valuationLinks" data-ledger-day="'+day+'">'+btn('valuation',label+
-     (s.rows.length?delta(s.total):'<small>待更新</small>')+ic('next'),'dailyMove')+'</div>';
+     (s?.rows.length?delta(s.total):'<small>待更新</small>')+ic('next'),'dailyMove')+'</div>';
  }
  function assets(){
    const rows=m.positions||[];
@@ -150,7 +150,27 @@ const Dashboard=(()=>{
        action('mark',esc(p.product),'仅有总市值 · '+esc(db.manualMarks?.[g]?.date||p.firstDate||db.asof),g));
    }).join(''):empty('还没有持仓'))+btn('local-holding',ic('plus')+'登记持仓','soft full mt');
  }
+ function fxTrail(x){
+   const count=x.trail.filter(r=>r.approx).length;
+   const direct=L.round(x.cny-(x.inferred||0)-x.execution);
+   const parts=[['有净额记录',x.count-count,direct],['推算净额',count,x.inferred]];
+   const trades=x.trail.flatMap(r=>r.deals);
+   const summary=parts.filter(([,n])=>n).map(([label,n,v])=>'<small>'+label+' '+n+' 天　'+signed(v)+'</small>').join('');
+   return '<details class="fxTrail"><summary><span class="flex"><strong>'+esc(PerformanceUI.itemName(x))+'</strong>'+
+     '<small>'+x.count+' 日'+(x.annual!=null?' · '+(count?'估算年化 ':'年化 ')+PerformanceUI.pct(x.annual):'')+'</small>'+
+     summary+(trades.length?'<small>成交差额 '+trades.length+' 笔　'+signed(x.execution)+'</small>':'')+
+     '</span>'+delta(x.cny)+'</summary><div class="fxDays">'+x.trail.slice().reverse().map(line).join('')+'</div></details>';
+ }
+ function fxLegs(x){
+   const legs=x.deals.map(t=>'<div class="fxDeal"><div class="spread"><span>换汇成交差额</span>'+delta(t.cny)+'</div>'+
+     '<small>'+esc(money(t.amount,t.ccy)+' → '+money(t.received,t.to))+'</small><br>'+
+     '<small>'+esc(t.ccy==='CNY'?'按当日牌价折算 − 实付':t.to==='CNY'?'实际到账 − 卖出部分折算值':'转入折算值 − 转出折算值')+'</small><br>'+
+     '<small>'+money(t.proceeds)+' − '+money(t.cost)+'</small></div>').join('');
+   return (legs?'<small>留存 '+esc(money(x.remaining,x.ccy))+' · 牌价变动 '+signed(x.spot)+'</small>'+legs:'')+
+     '<small>'+esc(x.opening||x.source)+' '+esc(x.via)+(x.approx?' · 推算前日净额':'')+'</small><br>';
+ }
  function line(x){
+   if(x.trail)return fxTrail(x);
    if(x.dividend)return '<div class="changeLine"><div class="posTop"><strong>'+esc(x.dividend)+' 股息</strong>'+delta(x.cny)+'</div><small>'+esc(x.at)+' · 到账 '+signed(x.change,x.ccy)+'</small></div>';
    if(x.statement)return '<div class="changeLine"><div class="posTop"><strong class="wrap">'+esc(PerformanceUI.itemName(x))+'</strong>'+delta(x.cny)+'</div>'+
      '<small>'+esc(x.at)+' · 银行最新收益 '+signed(x.change,x.ccy)+'</small><div class="changePrice">'+esc(x.navDate)+' 净值 '+x.now.toFixed(6)+'</div></div>';
@@ -159,7 +179,7 @@ const Dashboard=(()=>{
    if(x.term)return WealthUI.termLine(x,delta(x.cny));
    const [prefix,g,mode]=x.id.split(':'),fx=prefix==='f',t=m.securities?.find(t=>I.assetId(t)===x.id);
    const p=m.positions?.[+g],type=fx?'汇率':t?I.kind(t):'市值';
-   const name=fx?x.ccy+' 现汇卖出':t?Market.name(t,p):p?.product||'持仓';
+   const name=fx?(x.day?x.day.slice(5)+' · '+x.ccy:x.ccy+' 现汇卖出'):t?Market.name(t,p):p?.product||'持仓';
    const quantity=fx?(x.approx?'估算前日净额 ':'前日外币净额 ')+money(x.q,x.ccy):t?localUnits(x.q)+' '+I.unit(t):'手动核对';
    const amounts=fx?'每 100 '+esc(x.ccy)+' 折人民币':(t&&I.unit(t)==='股'?'昨收 → 现价':t?'单位净值':'总额')+' · '+esc(x.ccy);
    const factor=fx?100:1,quote=v=>Market.unitPrice(t||{},v*factor);
@@ -174,14 +194,15 @@ const Dashboard=(()=>{
     (x.traded?'<small>期初 '+localUnits(x.opening)+' 股 · 已计 '+x.traded+' 笔成交</small><br>':'')+
     (x.paid?'<small>扣除另列的银行收益 '+signed(x.paid,x.ccy)+'</small><br>':'')+
     (x.parts>1?'<small>按 '+x.parts+' 天均摊 · 每日估算</small><br>':'')+
-    (fx&&x.approx?'<small>据 '+esc(x.source)+' 净额估算</small><br>':'')+
+    (fx?fxLegs(x):'')+
     '<small>'+period+esc(x.at)+(fx?(x.sample?' · 北京时间采样':' · 北京时间暂估'):'')+(type==='美股'&&x.at.length>10?' 美东':'')+(p?' · '+esc(p.bank):'')+'</small></div>';
  }
- function pendingLine({t,at,p,reason}){
-   const pos=m.positions[t.g];
+ function pendingLine({t,at,p,reason},day){
+   const pos=m.positions[t.g],income=Returns.latestIncome(db,t,day);
    return '<div class="changeLine"><div class="posTop"><strong class="flex wrap">'+esc(Market.name(t,pos))+'</strong><small>'+reason+'</small></div>'+
     '<small>'+esc(pos.bank)+' · '+esc(t.c)+'</small>'+
-    (at?'<div class="posUnits">'+localUnits(t.q)+' 份 × '+Market.unitPrice(t,p)+' '+esc(pos.ccy)+'</div>'+
+     (income?'<div class="changePrice">'+esc(income.paid)+' · 银行最新收益 '+signed(income.payout,pos.ccy)+'</div>':'')+
+     (at?'<div class="posUnits">'+localUnits(t.q)+' 份 × '+Market.unitPrice(t,p)+' '+esc(pos.ccy)+'</div>'+
      '<small>净值日 '+esc(at)+' · 市值 '+money(L.round(t.q*p),pos.ccy)+'</small>':'')+'</div>';
  }
  function section(g,current){
@@ -190,9 +211,14 @@ const Dashboard=(()=>{
    const basis={cn:'较昨收',fund:'单位净值',us:'美东交易日 · 较昨收',wealth:days?'含 '+days+' 笔定存日息':'理财净值和定存日息',fx:'外币净额折算'}[key];
    const reason=PerformanceUI.reason(g,current);
    const status=rows.length?(g.range?'已记录 '+g.count+' 天':key==='fx'?'中行现汇卖出价':basis)+
-     (g.annual!=null?' · 年化 '+PerformanceUI.pct(g.annual):'')+(waiting||g.partial?' · 部分':''):basis;
+     (g.annual!=null?' · 年化 '+PerformanceUI.pct(g.annual):'')+(key==='fx'&&(g.estimate||rows.some(x=>x.approx||x.basis&&!x.sample))?' · 含估算':'')+(waiting||g.partial?' · 部分':''):basis;
    const breakdown=rows.length?delta(g.total):'<small>'+esc(reason)+'</small>';
-   const detail=rows.map(line).join('')+pending.map(pendingLine).join('');
+   const trades=key==='fx'?rows.flatMap(x=>x.trail||[x]).flatMap(x=>x.deals):[];
+   const execution=L.round(trades.reduce((n,t)=>n+t.cny,0));
+   const split=trades.length?'<div class="fxTotals"><div class="spread"><span>留存外币牌价变动</span>'+delta(L.round(g.total-execution))+'</div>'+
+     '<div class="spread"><span>换汇成交差额 · '+trades.length+' 笔</span>'+delta(execution)+'</div>'+
+     '<small>买入看当日牌价折值减实付，卖出看实收减原折值。差额只影响估值。</small></div>':'';
+   const detail=split+rows.map(line).join('')+pending.map(x=>pendingLine(x,g.day)).join('');
    const equity=['cn','us'].includes(key);
    const count=rows.filter(x=>x.id.startsWith('p:')).length;
    return '<details class="valGroup" '+(g.focus?'open ':'')+'data-kind="'+key+'"><summary><span class="flex"><strong>'+label+'</strong><small>'+status+'</small></span>'+

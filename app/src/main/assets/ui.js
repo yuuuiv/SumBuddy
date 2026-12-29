@@ -702,7 +702,7 @@ window.receive=(key,s)=>{
    if(key==='appearance'){nightOn=s==='dark';paintTone();if(page==='settings')goto('settings',false);return}
    if(['error','unlocked','busy','image'].includes(key))working=false;
    if(key==='unlocked'){
-      toast('');const file=L.validate(JSON.parse(s));patchOnly=false;
+      toast('');const file=Returns.trimCache(L.validate(JSON.parse(s)));patchOnly=false;
       if(file.bundleUpdate&&db&&!db.demo){
         SubUI.buildMerge(file);
       }else if(file.priceSetup&&db&&!db.demo&&Market.compatible(db,file)){
@@ -735,6 +735,6 @@ window.receive=(key,s)=>{
 try{
  const raw=App.load();
  if(raw==='ERROR')throw Error('本机账本读取失败，请恢复加密备份');
- if(raw)db=L.validate(JSON.parse(raw));
+ if(raw)db=Returns.trimCache(L.validate(JSON.parse(raw)));
  goto(db?'home':'unlock');if(db)App.ready();
 }catch(e){view.innerHTML=note(esc(e.message),true)+btn('file','选择加密备份','soft full mt')}

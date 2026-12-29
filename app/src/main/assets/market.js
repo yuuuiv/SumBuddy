@@ -5,7 +5,8 @@ const Market=(()=>{
  const fmt=ms=>new Date(ms+8*3600000).toISOString().replace('T',' ').slice(0,19);
  const key=t=>t.wm&&/^[A-Z0-9]{6,20}$/.test(t.c)?(t.disclosure?'ic':'wm')+t.c:/^\d{6}\.(SH|SZ)$/.test(t.c)?t.c.slice(-2).toLowerCase()+t.c.slice(0,6):/^\d{6}$/.test(t.c)?'jj'+t.c:/^[A-Z]{1,6}$/.test(t.c)?'us'+t.c:'';
  const latest=t=>t.last||{p:t.p,at:t.d};
- const aum=t=>t.wm||t.last?.p&&t.last.p!==t.p?rnd(latest(t).p*t.q):t.v;
+ // v and positions.value remain the original snapshot, including after a full sale.
+ const aum=t=>t.fills||t.wm||t.last?.p&&t.last.p!==t.p?rnd(latest(t).p*t.q):t.v;
  const activeFX=(d,a)=>((d.noteAccounts||[]).includes(a.n)?d.priceCash:d.priceFX)?.[a.ccy]||d.rates[a.ccy];
  function validPrice(x){return typeof x==='number'&&x>0&&x<=1e8&&Number.isFinite(x)}
  function validate(d){
@@ -18,7 +19,9 @@ const Market=(()=>{
    if(t.last&&(!validPrice(t.last.p)||!validAt(t.last.at)||t.last.at<t.d))throw Error('保存的估值无效');
    if(seen.has(t.g+':'+id))throw Error('持仓代码重复');
    seen.add(t.g+':'+id);
-   if(!id||!p||!Number.isInteger(t.g)||p.ccy!==(id.startsWith('us')||t.wm?'USD':'CNY')||!validPrice(t.q)||!validPrice(t.p)||!Number.isFinite(t.v)||t.v<0||!validAt(t.d)||typeof t.n!=='string')throw Error('持仓或币种不匹配');
+   if(t.fills!=null)(typeof module==='undefined'?Trades:require('./trades.js')).validate(t);
+   if(t.last?.close!=null&&!validPrice(t.last.close))throw Error('昨收价格无效');
+   if(!id||!p||!Number.isInteger(t.g)||p.ccy!==(id.startsWith('us')||t.wm?'USD':'CNY')||!(validPrice(t.q)||t.q===0&&t.fills?.length)||!validPrice(t.p)||!Number.isFinite(t.v)||t.v<0||!validAt(t.d)||typeof t.n!=='string')throw Error('持仓或币种不匹配');
    sums[t.g]=(sums[t.g]||0)+t.v;
   }
   for(const [g,s] of Object.entries(sums))if(rnd(s)!==rnd(d.positions[g].value))throw Error('持仓与账户市值不符，请核对原快照');
@@ -58,7 +61,7 @@ const Market=(()=>{
  }
  // Only public symbols and disclosure references cross the price bridge.
  function request(d){
-  const v=(d.securities||[]).filter(t=>!d.manualMarks?.[t.g]);
+  const v=(d.securities||[]).filter(t=>!d.manualMarks?.[t.g]&&(t.q||t.fills?.at(-1)?.date===fmt(Date.now()).slice(0,10)));
   const symbols=[...new Set(v.filter(t=>!t.disclosure).map(key))].join(',');
   const disclosures=[...new Set(v.filter(t=>t.disclosure).map(t=>key(t)+'_'+t.disclosure+'_'+t.registration))].join(',');
   const currencies=fx.filter(c=>d.accounts.some(x=>x.ccy===c)||d.positions?.some(x=>x.ccy===c));
@@ -102,17 +105,20 @@ const Market=(()=>{
    if(d.manualMarks?.[t.g])return t;
    const id=key(t),q=data.get(id),us=id.startsWith('us'),fund=id.startsWith('jj')||!!t.wm;
    const prev=latest(t),k=t.g+':'+id;
+   // Upgrade a cached tick in place after the market closes, without repricing it.
+   const fillClose=!fund&&q&&q.at===prev.at&&q.p===prev.p&&prev.feed&&!prev.close;
+   if(!t.q&&!q)return t;
    let state='';
    if(!q)state='未取到报价';
    else if(q.at>marketNow(us,now+300000)||fund!==(q.at.length===10))state='报价时间异常';
    else if(q.at===prev.at&&q.p!==prev.p)state='同一时点报价不同';
-   else if(q.at<=prev.at||(!t.last&&q.at.slice(0,10)===t.d&&!t.track))state='暂无更新';
+   else if(q.at<prev.at||q.at===prev.at&&!fillClose||(!t.last&&q.at.slice(0,10)===t.d&&!t.track))state='暂无更新';
    else if(!fund&&(!validPrice(q.second)||Math.abs(q.p/q.second-1)>.3))state='昨收待核实';
    else if(Math.abs(q.p/prev.p-1)>(fund ? .08 : .30))state='波动待核实';
    else if(!fund&&([0,6].includes(new Date(q.at.slice(0,10)+'T00:00:00Z').getUTCDay())||
      (us?(q.at.slice(11)<'09:30:00'||q.at.slice(11)>'16:15:00'):(q.at.slice(11)<'09:25:00'||q.at.slice(11)>'17:59:59'))))state='交易时段待核实';
    status(k,state);
-   return state?t:{...t,last:{p:q.p,at:q.at,feed:true}};
+   return state?t:{...t,last:{p:q.p,at:q.at,feed:true,...(fund?{}:{close:q.second})}};
   });
   return {patch,states,num,failed,total:Object.keys(states).length,seen:fmt(now)};
  }

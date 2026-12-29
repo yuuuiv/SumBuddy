@@ -78,6 +78,16 @@
 .held small,.changeLine small{font-size:12px}
 .quoteStatus{font-weight:400;font-size:13px;color:var(--muted);text-align:left;justify-content:flex-start;min-width:0}
 .quoteStatus svg{width:14px}
+.dueHead+.valuationLinks,.dailyMove+.dailyMove{border-top:1px solid var(--line)}
+.valTabs{display:flex;gap:5px;padding:4px;background:var(--tint);border-radius:13px;margin-bottom:12px}
+.valTabs button{flex:1;min-height:36px;color:var(--muted);font-size:14px;border-radius:10px}
+.valTabs button[aria-pressed=true]{background:var(--sheet);color:var(--blue);font-weight:650;box-shadow:0 1px 4px #14255217}
+.cnValue{margin-bottom:5px;font-size:14px;font-variant-numeric:tabular-nums}
+.fillTools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}
+.fillTools .soft{flex:1}
+.fillPreview .posTop{margin:8px 0 12px;font-size:16px}
+.fillPreview b{font-variant-numeric:tabular-nums}
+.fillPreview .slot:last-child{border-bottom:0}
 .folioTotal small{font-size:13px}
 .folioTotal .total{font-size:28px}
 .folioTotal .total b{letter-spacing:-.55px}

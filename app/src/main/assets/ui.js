@@ -85,7 +85,8 @@ function goto(p,top=true,tabClick=false,forward=false){
  const tab=pages.find(a=>a[0]===p);
  nav.innerHTML=tab?`<i class="navCursor" data-at="${pages.indexOf(tab)}" aria-hidden="true"></i>`+pages.map(([k,i,t])=>btn('tab',`<b>${ic(i)}</b>${t}`,k===p?'selected':'',k)).join(''):'';
  view.className=tab?'':'solo';
- let html=({home,bankCard,worth:Dashboard.worth,portfolio:Dashboard.portfolio,valuation:Dashboard.valuation,repay:Dashboard.repay,repayDetail:Dashboard.repayDetail,sheet:SheetUI.panel,sheetLink:SheetUI.panel,xyShip:Sales.shipment,xyChoose:Sales.choose,subs:SubUI.overview,subEditor:SubUI.editor,subPlan:SubUI.planReview,subPayment:SubUI.payment,subReceipt:SubUI.payReview,history:historyPage,friends,assets,settings,edit,review:preview,detail:RecordUI.detail,unlock,restore,historyCode:Restore.entry,import:unlock,backup,export:outbox,undo,ai:inbox,quotes:LocalUI.pricePage,localForm:LocalUI.render,localReview:LocalUI.reviewLocal,mark:markPage,markPreview:markPage,categories:categorySettings,catEditor:editCategory,oneCat:singleCategory,oldCats:recommendPage,leave})[p]();
+ let html=({tradeLog:TradeUI.log,tradeEdit:TradeUI.editor,tradeReview:TradeUI.review,tradeSheet:TradeUI.sheet,undoTrade:TradeUI.undoPage,
+ home,bankCard,worth:Dashboard.worth,portfolio:Dashboard.portfolio,valuation:Dashboard.valuation,repay:Dashboard.repay,repayDetail:Dashboard.repayDetail,sheet:SheetUI.panel,sheetLink:SheetUI.panel,xyShip:Sales.shipment,xyChoose:Sales.choose,subs:SubUI.overview,subEditor:SubUI.editor,subPlan:SubUI.planReview,subPayment:SubUI.payment,subReceipt:SubUI.payReview,history:historyPage,friends,assets,settings,edit,review:preview,detail:RecordUI.detail,unlock,restore,historyCode:Restore.entry,import:unlock,backup,export:outbox,undo,ai:inbox,quotes:LocalUI.pricePage,localForm:LocalUI.render,localReview:LocalUI.reviewLocal,mark:markPage,markPreview:markPage,categories:categorySettings,catEditor:editCategory,oneCat:singleCategory,oldCats:recommendPage,leave})[p]();
  if(tab){
    const count=pending.length;
    html=`<header>${p==='home'?brand:`<h1>${tab[2]}</h1>`}${count?btn('read','待看草稿 '+count+ic('next'),'pill'):db.demo?'<span class="pill">演示账本</span>':seal}</header>`+html;
@@ -451,6 +452,7 @@ function clearDraft(){RecordUI.clear();review=null;original='';homeText='';draft
 function back(){
  if(working)return true;
  Motion.before('back');
+ TradeUI.back();
  if(RecordUI.back()||SheetUI.back())return true;
  if(SubUI.back()||LocalUI.backLocal())return true;
  if(page==='oldCats')bulkSuggestions=[];
@@ -470,6 +472,8 @@ function back(){
 }
 window.backAction=back;
 function parse(s,pic=false){
+ if(db&&!/^\s*[{[]/.test(s)&&TradeUI.receive(s))return;
+ if(pic&&['portfolio','tradeLog'].includes(page))return toast('未识别到股票成交，请选择单笔成交截图或手动补录');
  if(db&&page!=='quotes'&&Sales.looksLike(s))return Sales.receive(s);
  if(page==='home'&&!/^\s*[{[]/.test(s)){
    try{if(SubUI.recognize(s))return}catch(e){return toast(e.message)}
@@ -489,7 +493,7 @@ function act(a,d,button=null){
  if(working)return;
  Motion.before(a,button);
  if(RecordUI.act(a,d)||Dashboard.act(a,d)||Pricing.act(a)||SheetUI.act(a,d)||Sales.act(a,d))return;
- if(SubUI.act(a,d))return;
+ if(TradeUI.act(a,d)||SubUI.act(a,d))return;
  if(Restore.act(a))return;
  if(LocalUI.actLocal(a,d))return;
  switch(a){
@@ -691,7 +695,7 @@ window.receive=(key,s)=>{
      versionState=!availableTag?'error':diff>0?'new':'current';
      if(page==='settings')goto('settings',false);return;
    }
-   if(Pricing.receive(key,s)||SheetUI.receive(key,s))return;
+   if(TradeUI.onSheet(key,s)||Pricing.receive(key,s)||SheetUI.receive(key,s))return;
    if(Restore.receive(key,s))return;
    if(key==='appearance'){nightOn=s==='dark';paintTone();if(page==='settings')goto('settings',false);return}
    if(['error','unlocked','busy','image'].includes(key))working=false;
@@ -713,7 +717,7 @@ window.receive=(key,s)=>{
      toast('');
      if(db&&page==='friends'&&mode==='sales')return Sales.receive(s);
      if(db&&page==='subs'&&key==='image')return SubUI.recognize(s,true);
-     if(db&&page==='quotes'&&key==='image')return parse(s,true);
+     if(db&&['quotes','portfolio','tradeLog'].includes(page)&&key==='image')return parse(s,true);
      if(db&&page==='home'&&!homeText.trim()){
        if(key==='draft')homeText=s;
        parse(s,key==='image');

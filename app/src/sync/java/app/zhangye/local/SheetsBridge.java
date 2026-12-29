@@ -39,6 +39,7 @@ public final class SheetsBridge {
     private volatile boolean closed;
     private final SheetSession session=new SheetSession(SystemClock::elapsedRealtime);
     private volatile String approval;
+    private volatile boolean holdingNotes;
     SheetsBridge(Activity a,BiConsumer<String,String> fn){
         host=a;emit=fn;preference=Vault.accountPreference(a);
         link=Vault.linkPreference(a);
@@ -83,17 +84,19 @@ public final class SheetsBridge {
         }catch(Exception e){return false;}
         finally{busy.set(false);}
     }
-    @JavascriptInterface public void read(){start(null,false);}
-    @JavascriptInterface public void choose(){start(null,true);}
+    @JavascriptInterface public void read(){start(null,false,false);}
+    @JavascriptInterface public void choose(){start(null,true,false);}
+    @JavascriptInterface public void readHoldings(){start(null,false,true);}
     @JavascriptInterface public String stage(String json){return closed||busy.get()?"":session.stage(json);}
     @JavascriptInterface public void dismiss(){if(!busy.get())session.dismiss();}
     @JavascriptInterface public void confirm(String id){
         if(closed||busy.get())return;
         if(!session.matches(id)){fail(SheetSession.EXPIRED);return;}
-        start(id,false);
+        start(id,false,false);
     }
-    private void start(String pending,boolean choose){
+    private void start(String pending,boolean choose,boolean holdings){
         if(closed||!busy.compareAndSet(false,true))return;
+        holdingNotes=holdings;
         approval=pending;
         if(pending==null)session.dismiss();
         io.execute(()->{
@@ -161,6 +164,16 @@ public final class SheetsBridge {
         io.execute(()->{
             try{
                 SheetSession.Api api=(path,body)->http(token,path,body);
+                if(holdingNotes){
+                    // A fixed, read-only request. No sync session or upload ticket is created.
+                    String range=URLEncoder.encode("'持仓明细'!B5:D100","UTF-8");
+                    String fields=URLEncoder.encode("sheets(data(rowData(values(effectiveValue,note))))","UTF-8");
+                    JSONObject data=http(token,"?ranges="+range+"&fields="+fields,null);
+                    JSONArray rows=data.getJSONArray("sheets").getJSONObject(0).getJSONArray("data")
+                        .getJSONObject(0).getJSONArray("rowData");
+                    done("holdingRows",rows.toString());
+                    return;
+                }
                 String data=id==null?session.preview(api):session.commit(api,id);
                 if(closed){session.dismiss();return;}
                 // A mistaken selection or failed consent must not replace the last usable account.

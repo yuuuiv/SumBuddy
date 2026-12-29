@@ -44,7 +44,8 @@ const Pricing=(()=>{
   if(basis!==id){basis=id;until=0;report=null;message=''}
   if(!hasData()){if(manual)toast('请先登记持仓代码或外币');return}
   const age=now-db.marketChecked;
-  if(!manual&&(now<until&&until-now<=interval||!changed&&!until&&age>=0&&age<interval))return;
+  const missingClose=db.securities?.some(t=>t.q&&!db.manualMarks?.[t.g]&&/^(sh|sz)/.test(Market.key(t))&&t.last?.feed&&!t.last.close);
+  if(!manual&&(now<until&&until-now<=interval||!changed&&!missingClose&&!until&&age>=0&&age<interval))return;
   if(manual&&until-now>interval-5000&&until-now<=interval)return toast('刚刚查询过，请稍后再试');
   const task={snapshot:db,started:now,bank:!!req.currencies.length};
   active=task;until=now+interval;message='';

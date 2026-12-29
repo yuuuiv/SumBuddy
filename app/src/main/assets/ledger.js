@@ -285,6 +285,7 @@ const Ledger = (() => {
      requireThat(Array.isArray(db.categoryEdits)&&db.categoryEdits.length<=db.history.length&&db.categoryEdits.every(e=>imported.has(e.id)&&typeof e.category==='string'&&e.category.length<=40),'历史分类有误');
    }
    if(db.subscriptions!=null)(typeof module==='undefined'?Subscriptions:require('./subscriptions.js')).validate(db.subscriptions);
+   if(db.valuationDays!=null||db.repaymentDays!=null)(typeof module==='undefined'?Insights:require('./insights.js')).validate(db);
    replay(db);return db;
  }
  function handoff(db){

@@ -80,7 +80,7 @@ function goto(p,top=true,tabClick=false,forward=false){
  const tab=pages.find(a=>a[0]===p);
  nav.innerHTML=tab?`<i class="navCursor" data-at="${pages.indexOf(tab)}" aria-hidden="true"></i>`+pages.map(([k,i,t])=>btn('tab',`<b>${ic(i)}</b>${t}`,k===p?'selected':'',k)).join(''):'';
  view.className=tab?'':'solo';
- let html=({home,bankCard,sheet:SheetUI.panel,sheetLink:SheetUI.panel,xyShip:Sales.shipment,xyChoose:Sales.choose,subs:SubUI.overview,subEditor:SubUI.editor,subPlan:SubUI.planReview,subPayment:SubUI.payment,subReceipt:SubUI.payReview,history:historyPage,friends,assets,settings,edit,review:preview,detail,unlock,restore,historyCode:Restore.entry,import:unlock,backup,export:outbox,undo,ai:inbox,quotes:LocalUI.pricePage,localForm:LocalUI.render,localReview:LocalUI.reviewLocal,mark:markPage,markPreview:markPage,categories:categorySettings,catEditor:editCategory,oneCat:singleCategory,oldCats:recommendPage,leave})[p]();
+ let html=({home,bankCard,portfolio:Dashboard.portfolio,valuation:Dashboard.valuation,repay:Dashboard.repay,repayDetail:Dashboard.repayDetail,sheet:SheetUI.panel,sheetLink:SheetUI.panel,xyShip:Sales.shipment,xyChoose:Sales.choose,subs:SubUI.overview,subEditor:SubUI.editor,subPlan:SubUI.planReview,subPayment:SubUI.payment,subReceipt:SubUI.payReview,history:historyPage,friends,assets,settings,edit,review:preview,detail,unlock,restore,historyCode:Restore.entry,import:unlock,backup,export:outbox,undo,ai:inbox,quotes:LocalUI.pricePage,localForm:LocalUI.render,localReview:LocalUI.reviewLocal,mark:markPage,markPreview:markPage,categories:categorySettings,catEditor:editCategory,oneCat:singleCategory,oldCats:recommendPage,leave})[p]();
  if(tab){
    const count=pending.length;
    html=`<header>${p==='home'?brand:`<h1>${tab[2]}</h1>`}${count?btn('read','待看草稿 '+count+ic('next'),'pill'):db.demo?'<span class="pill">演示账本</span>':seal}</header>`+html;
@@ -103,7 +103,7 @@ function goto(p,top=true,tabClick=false,forward=false){
   }else if(top)window.scrollTo({top:0,left:0,behavior:'instant'});
  if(p==='settings')size();
  Motion.show(point&&!tabClick?null:prior,p);
- if([`assets`,`home`,`quotes`].includes(p))setTimeout(Pricing.check,50);
+ if([`assets`,`home`,`quotes`,`portfolio`,`valuation`].includes(p))setTimeout(Pricing.check,50);
 }
 function unlock(){return page==='import'?Restore.password():LocalUI.onboarding()}
 
@@ -139,14 +139,15 @@ function item(r,i,full=false){
 }
 function home(){
  const t=L.totals(m);
- return `<div class="ticket blot"><div class="ticketTop">
- <div class="spread"><h2>记一笔</h2><small>${L.day()}</small></div>
+ return Dashboard.flow()+`<div class="ticket blot"><div class="ticketTop">
+ <div class="spread"><h2>记一笔</h2><small id="entryDay">${L.day()}</small></div>
  <textarea rows="1" id="entry" class="entry" aria-label="描述这笔收支" maxlength="22000" placeholder="午饭 32 元，用微信支付">${esc(homeText)}</textarea></div>
  <div class="capture">${btn('pic',ic('img')+'选截图')}${btn('manual',ic('pen')+'手动填单')}${btn('parse','生成预览 '+ic('next'),'primary')}</div></div>
- <p class="hint tight">本机识别，确认后才记账</p>
- ${btn('assets',`<span class="flex"><small>净资产（含往来）</small><strong class="num" id="homeNet">${money(t.net)}</strong></span><span><small>闲鱼待收，另计</small><b class="num">${money(t.orders)}</b></span>${ic('next')}`,'card bigbtn mt')}
+ <div class="card wealthHome">
+ ${btn('assets',`<span class="flex"><small>净资产（含往来）</small><strong class="num" id="homeNet">${money(t.net)}</strong></span><span><small>闲鱼待收</small><b class="num">${money(t.orders)}</b></span>${ic('next')}`,'bigbtn')}
+ ${Dashboard.movement()}</div>
  <div class="xyHome">${btn('sales',ic('box')+'闲鱼 · '+m.orders.length+' 待收','soft')}${SheetUI.enabled()&&!db.demo?btn('sheet',ic('move')+'同步表格','soft'):''}</div>
- ${SubUI.summary()}
+ ${SubUI.summary()}${Dashboard.reminders()}
  ${title('最近流水',btn('history','全部 '+ic('next')))}
  ${list(m.history.slice(-5).reverse().map((r,i)=>item(r,m.history.length-i-1)).join('')||empty('还没有流水'))}`;
 }
@@ -172,7 +173,7 @@ function historyRows(){
 }
 const distinct=a=>[...new Set(a.filter(Boolean))];
 function historyPage(){
- const choices=['本月','上月','近7天','近30天','今天','今年','全部'];
+ const choices=['今天','本周','本月','近7天','近30天','上月','今年','全部'];
  const pickerF=(name,k,a)=>`<label>${name}<select id="f_${k}">${option('','不限',range[k])+a.map(v=>option(v,v,range[k])).join('')}</select></label>`;
  const boxF=(name,k,t='date')=>`<label>${name}<input type="${t}" id="f_${k}" value="${esc(range[k])}" ${t==='date'?'max="'+L.day()+'"':'inputmode="decimal" placeholder="不限"'}></label>`;
  const summary=['category','type','account','ccy','flow','origin'].map(k=>range[k]).filter(Boolean);
@@ -212,11 +213,11 @@ function friends(){
    return title(esc(n),`<b class="small">${sum>=0?'净收':'净付'} ${money(Math.abs(sum))}</b>`)+list(rows.map(([o,i])=>btn('friend',`<span class="flex wrap">${esc(o.title)}${o.basis?'<small>'+esc(o.basis)+'</small>':''}</span><span class="money ${o.remain>0?'positive':'negative'}">${o.remain>0?'收':'付'} ${money(L.payable(o,o.ccy),o.ccy)}${o.ccy&&o.ccy!=='CNY'?'<small>折合 '+money(Math.abs(o.remain))+'</small>':''}</span>${ic('next')}`,'item',i)).join(''));
  }).join('')||empty('没有未结往来'));
 }
-function checkBalances(record){
- if(!record||!Array.isArray(record.items))return '';
- return title('支付宝实测余额', '<small>'+esc(record.date)+' 晚间</small>')+
- list(record.items.map(x=>slot(esc(x.name),num(x.actual))).join('')+slot('实测合计',num(record.items.reduce((v,x)=>v+x.actual,0))))+
- note(esc(record.detail));
+function checkBalances(){
+ const rows=['支付宝余额','余额宝可用','余额宝攒着'].map(name=>m.accounts.find(a=>a.n===name&&a.ccy==='CNY'&&!a.debt));
+ if(!rows[1]&&!rows[2])return '';
+ const total=rows[1]&&rows[2]?'<small>余额宝合计 '+money(L.round(rows[1].b+rows[2].b))+'</small>':'';
+ return title('支付宝与余额宝',total)+list(rows.filter(Boolean).map(a=>accountRow(a,m.accounts.indexOf(a))).join(''));
 }
 let bankIndex=-1;
 function cardNumber(a){
@@ -233,6 +234,7 @@ function accountRow(a,i){
 function bankCard(){
  const a=m.accounts[bankIndex];
  return head('账户详情')+list(slot('账户',esc(a.n))+slot(a.debt?'待还':'余额',num(a.b,a.ccy)))+
+  (a.debt?Dashboard.ruleLink(a,bankIndex):'')+
   `<div class="card mt"><label>银行卡号（选填）<input id="cardNumber" class="cardDigits" value="${cardNumber(a)}" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="输入完整卡号"></label>
   <p class="hint">保存后在资产页显示完整卡号。清空后保存可移除。</p></div>`+
   note('仅保存在本机加密账本和加密备份中，不参与 Google 表格同步或变更导出。请勿填写密码或安全码。')+
@@ -250,14 +252,12 @@ function saveCard(){
 }
 function assets(){
  const t=L.totals(m);
- return `<div class="ticket"><div class="ticketTop"><small>净资产 · 含朋友往来</small><div class="total">${money(t.net)}</div><small>${esc(db.asof)} 起 · ${Pricing.summary()}</small></div>
+ return `<div class="ticket"><div class="ticketTop"><small>净资产 · 含朋友往来</small><div class="total">${money(t.net)}</div><small>${Pricing.summary()}</small></div>
  <div class="ticketBody">${slot('收付口径',num(t.cash))}${slot('加　朋友应收',signed(t.due))}${slot('减　需付给朋友',signed(-t.owed))}</div></div>`+
- `<div class="localTop">${btn('local-account',ic('plus')+'添加账户','soft')}${btn('quotes',ic('asset')+'估值与汇率','primary')}</div>`+checkBalances(db.checked14)+title('闲鱼待收 · 尚未计入')+
+ `<div class="localTop">${btn('local-account',ic('plus')+'添加账户','soft')}${btn('quotes',ic('asset')+'估值与汇率','primary')}</div>`+Dashboard.assets()+checkBalances()+title('闲鱼待收')+
  list(slot('全部订单扣费后',num(t.orders))+slot('其中已发货',num(t.shipped)))+
- note('全部待收订单履约后，预计净资产 '+money(t.projected)+'。')+
  (t.shipped?'<details class="how"><summary>已发货部分履约后的估算</summary>仅计已发货待收时为 '+money(t.earned)+'。收付口径已扣信用账户欠款，待收扣平台费，未扣后续成本。</details>':'')+
- (m.positions?.length?title('投资估值',`<small>折合 ${money(m.positions.reduce((a,p)=>a+p.cny,0))}</small>`)+list(m.positions.map(p=>slot(esc(p.bank)+`<small class="fund">${esc(p.product)}</small>`,num(p.cny)+(p.ccy!=='CNY'?`<small class="fund">${money(p.value,p.ccy)}</small>`:''))).join('')):'')+
- title('记账账户',`<small>${m.accounts.length} 个 · 点击查看或填写卡号</small>`)+list(m.accounts.map(accountRow).join(''))+`<p class="hint">投资持仓估值已含在总额内，不在记账账户中重复列出。</p>`;
+ title('记账账户',`<small>${m.accounts.length} 个</small>`)+list(m.accounts.map(accountRow).join(''));
 }
 
 function option(v,t,cur){return `<option value="${esc(v)}"${v===cur?' selected':''}>${esc(t)}</option>`;}
@@ -337,7 +337,7 @@ function markPage(){
  const p=m.positions[markIndex],t=markedSecurity();
  if(t){
   const current=Market.latest(t);
-  return head(t.wm?'核对份额净值':'核对持仓单价')+`<div class="card"><h2>${esc(t.n)}</h2>${slot(esc(t.c),localUnits(t.q)+' 份')}${slot((t.wm?'上次净值 · ':'上次单价 · ')+esc(current.at),current.p.toFixed(6))}${slot('上次市值',num(Market.aum(t),p.ccy))}
+  return head(t.wm?'核对份额净值':'核对持仓单价')+`<div class="card"><h2>${esc(t.n)}</h2>${slot(esc(t.c),localUnits(t.q)+' '+Insights.unit(t))}${slot((t.wm?'上次净值 · ':'上次单价 · ')+esc(current.at),current.p.toFixed(6))}${slot('上次市值',num(Market.aum(t),p.ccy))}
   ${markDraft?slot((t.wm?'新净值 · ':'新单价 · ')+esc(markDraft.date),localUnits(markDraft.p))+slot('核对后市值',num(markDraft.value,p.ccy))+slot('估值变动',signed(L.round(markDraft.value-Market.aum(t)),p.ccy)):
   `<label>${t.wm?'份额净值':'持仓单价'}<input id="markInput" type="text" inputmode="decimal" maxlength="14" placeholder="填写每份的价格"></label><label>估值日期<input type="date" id="markDate" min="${esc(current.at.slice(0,10))}" value="${L.day()}" max="${L.day()}"></label>`}</div>`+
   note('核对份额和估值日期。只更新估值，不增加收支。若份额有变化，请先核对持仓。')+
@@ -346,7 +346,7 @@ function markPage(){
  return head('手动核对市值')+`<div class="card"><h2>${esc(p.product)}</h2>${slot('上次持仓金额',num(p.value,p.ccy))}${markDraft?slot('新持仓金额',num(markDraft.value,p.ccy))+slot('估值变动',signed(L.round(markDraft.value-p.value),p.ccy))+slot('估值日',esc(markDraft.date)):`<label>持仓金额（${esc(p.ccy)}）<input inputmode="decimal" id="markInput" placeholder="原币总金额"></label><label>估值日<input type="date" id="markDate" value="${L.day()}" max="${L.day()}"></label>`}</div>`+note('填写持仓总市值。只改估值，不计收支。若有买入、卖出或分红请另行核对，避免重复计入。')+(markDraft?rowActions('editMark','confirmMark','确认更新'):btn('previewMark','预览变动','primary full mt'));
 }
 let versionState='',availableTag='';
-const currentVersion=()=>typeof App.version==='function'?App.version():'1.6.5';
+const currentVersion=()=>typeof App.version==='function'?App.version():'1.7.0';
 function updatePanel(){
  if(typeof App.updatePage!=='function')return '';
  const v=esc(currentVersion());
@@ -450,7 +450,7 @@ function checkAck(){if($('#ack')&&!$('#ack').checked)throw Error('请先核实�
 function act(a,d,button=null){
  if(working)return;
  Motion.before(a,button);
- if(Pricing.act(a)||SheetUI.act(a,d)||Sales.act(a,d))return;
+ if(Dashboard.act(a,d)||Pricing.act(a)||SheetUI.act(a,d)||Sales.act(a,d))return;
  if(SubUI.act(a,d))return;
  if(Restore.act(a))return;
  if(LocalUI.actLocal(a,d))return;
@@ -529,7 +529,8 @@ function act(a,d,button=null){
   }
   case 'confirmMark':{
    if(!markDraft||!['mark','markPreview'].includes(page))return;
-   if(markDraft.updated)persist({...db,securities:markDraft.updated});else persist({...db,manualMarks:{...db.manualMarks,[markIndex]:markDraft}});markDraft=null;markEntry=null;goto(Navigation.previous('quotes',['mark']));toast('市值已核对');return;
+   const next=markDraft.updated?{...db,securities:markDraft.updated}:{...db,manualMarks:{...db.manualMarks,[markIndex]:markDraft}};
+   persist(Insights.track(m,next));markDraft=null;markEntry=null;goto(Navigation.previous('quotes',['mark']));toast('市值已核对');return;
   }
 
  case 'more':limit+=50;$('#matches').innerHTML=historyRows();return;

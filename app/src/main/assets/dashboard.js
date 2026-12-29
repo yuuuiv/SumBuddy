@@ -1,0 +1,188 @@
+'use strict';
+const Dashboard=(()=>{
+ const I=Insights;
+ let period='今天',group=-1,selectedDay='',repayIndex=-1;
+ const short=s=>s.slice(5).replace('-','/');
+ const color=v=>v>0?'positive':v<0?'negative':'';
+ const total=()=>L.round((m.positions||[]).reduce((v,p)=>v+p.cny,0));
+ const price=(v,c)=>localUnits(v)+' '+esc(c);
+ const delta=v=>'<b class="num wrap '+color(v)+'">'+signed(v)+'</b>';
+ const units=(t,c)=>localUnits(t.q)+' '+I.unit(t)+' × '+price(Market.latest(t).p,c);
+ const plot='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v17h18M6 14l5-5 4 3 6-7M16 5h5v5"/></svg>';
+ function flow(){
+   const week=period==='本周',label=week?'本周':'今日',f=Period.dates(period,L.day());
+   const result=Period.run(Period.project(db,m,basisMode),db.history.length,{...Period.empty(),...f},'');
+   const {inc,out,net,missing}=result;
+   const heading='<div class="spread"><h2>'+label+'收支</h2><div class="flowSwitch" role="group" aria-label="收支时间" data-week="'+week+'">'+
+     ['今天','本周'].map((k,i)=>'<button type="button" data-act="homePeriod" data-id="'+k+'" aria-pressed="'+(k===period)+'">'+(i?k:'今日')+'</button>').join('')+'</div></div>';
+   const cells='<span class="flowPair"><span><small>'+ic('in')+'收入</small><b class="num positive">'+money(inc)+'</b></span>'+
+    '<span><small>'+ic('out')+'支出</small><b class="num">'+money(out)+'</b></span></span>';
+   const footer='<span class="flowFoot"><small>'+(week?short(f.start)+' – '+short(f.end)+' · ':'')+basisMode+(missing?' · '+missing+' 待核':'')+
+    '</small><span>结余 '+delta(net)+'</span>'+ic('next')+'</span>';
+   return '<section id="cashFlow" data-ledger-day="'+L.day()+'" class="card cashFlow">'+heading+btn('homeHistory',cells+footer,'flowRead')+'</section>';
+ }
+ function reminders(){
+   const rows=I.repayments(m,L.day());
+   if(!rows.length)return '';
+   const nearest=rows.filter(x=>x.due).slice(0,2);
+   return '<div class="card dueBox" id="homeDue">'+btn('dueList','<strong class="flex">最近还款</strong><small>'+
+     (rows.length>nearest.length?'全部 '+rows.length+' 笔':'待还余额')+'</small>'+ic('next'),'dueHead')+
+     (nearest.length?nearest.map(dueRow).join(''):btn('dueList','设置还款日','link full'))+'</div>';
+ }
+ function dueRow({a,i,due}){
+   const today=L.day(),days=(Date.parse(due)-Date.parse(today))/86400000;
+   const when=!due?'日期待定':days<0?'待核对':!days?'今天':days===1?'明天':days+' 天后';
+   return btn('repayDetail','<span class="dueDate '+(days<=1?'negative':'')+'">'+(due?short(due):'设置')+'</span>'+
+     '<span class="flex wrap">'+esc(a.n)+'<small>'+when+'</small></span><b class="num wrap">'+money(a.b,a.ccy)+'</b>'+ic('next'),'dueItem',i);
+ }
+ function ruleLink(a,i){
+   const r=m.repaymentDays?.find(x=>x.name===a.n);
+   return btn('repayDetail','<span class="flex">还款日</span><strong>'+esc(r?.due||(r?.day?'每月 '+r.day+' 日':'设置'))+'</strong>'+ic('next'),'card subHome',i);
+ }
+ function repay(){
+   const rows=I.repayments(m,L.day());
+   const without=m.accounts.map((a,i)=>({a,i})).filter(x=>x.a.debt&&x.a.b<=0);
+   return head('还款日')+title('待还余额','<small>按还款日排序</small>')+
+     (rows.length?list(rows.map(dueRow).join('')):empty('暂无待还余额'))+
+     '<p class="hint">余额包含未出账消费，本期应还以账单为准。</p>'+
+     (without.length?title('已还清')+list(without.map(x=>action('repayDetail',esc(x.a.n),'设置还款日',x.i)).join('')):'');
+ }
+ function repayDetail(){
+   const a=m.accounts[repayIndex],rule=m.repaymentDays?.find(x=>x.name===a.n);
+   const due=rule?.due||(rule?.day?I.dueDate(rule.day,L.day()):'');
+   return head('还款详情')+'<section class="card"><div class="spread"><h2 class="wrap">'+esc(a.n)+'</h2><small>待还余额</small></div>'+
+    '<div class="total wrap">'+money(a.b,a.ccy)+'</div>'+(due?slot(due<L.day()?'请核对还款状态':'还款日',esc(due)):'')+
+    (a.b>0?btn('repayDraft',ic('pen')+'登记还款','primary full mt'):'')+'</section>'+
+    title('提醒日期',rule?.fromSheet?'<small>来自表格</small>':'')+
+    '<div class="card"><label>重复方式<select id="repayMode">'+['每月','指定日期','关闭'].map((k,i)=>option(''+i,k,rule?.day?'0':rule?.due?'1':'2')).join('')+'</select></label>'+
+    '<label id="repayMonthly" '+(rule?.day?'':'hidden')+'>每月几日<select id="repayDay">'+Array.from({length:31},(_,i)=>option(String(i+1),String(i+1)+' 日',String(rule?.day||1))).join('')+'</select></label>'+
+    '<label id="repayOnce" '+(rule?.due?'':'hidden')+'>账单还款日<input type="date" id="repayDate" value="'+esc(due||L.day())+'"></label>'+
+    '<p class="hint">本机提醒，不自动扣款。每月日期超出当月天数时取月末。</p></div>'+
+    rowActions('back','saveRepay','保存到手机');
+ }
+ document.addEventListener('change',e=>{
+   if(e.target.id!=='repayMode')return;
+   $('#repayMonthly').hidden=e.target.value!=='0';
+   $('#repayOnce').hidden=e.target.value!=='1';
+ });
+ function saveRule(){
+   const name=m.accounts[repayIndex].n,mode=$('#repayMode').value;
+   const day=mode==='0'?+$('#repayDay').value:0,due=mode==='1'?$('#repayDate').value:'';
+   if(mode==='1'&&!Market.validDate(due))throw Error('请选择还款日');
+   const rules=(db.repaymentDays||[]).filter(r=>r.name!==name);
+   persist({...db,repaymentDays:[...rules,{name,day,due}]});
+   goto(Navigation.previous('home'));toast('已保存还款日');
+ }
+ function movement(){
+   const s=I.snapshot(db,L.day());
+   return btn('valuation','<span class="trendIcon" data-ledger-day="'+L.day()+'">'+plot+'</span>'+'<span class="flex">今日估值变动</span>'+(s.at?delta(s.total):'<small>待更新</small>')+ic('next'),'dailyMove');
+ }
+ function assets(){
+   const rows=m.positions||[];
+   const detail=btn('portfolio','<span class="flex">持仓明细</span><strong class="num wrap">'+money(total())+'</strong>'+ic('next'),'dueHead');
+   return '<div class="card dueBox">'+detail+movement()+'</div>'+
+      (rows.length?title('投资估值')+list(rows.map((p,i)=>btn('portfolio',
+       '<span class="flex wrap">'+esc(p.bank)+'<small class="fund">'+esc(p.product)+'</small></span><b class="num wrap">'+money(p.cny)+
+       (p.ccy!=='CNY'?'<small class="fund">'+money(p.value,p.ccy)+'</small>':'')+'</b>'+ic('next'),'slot portfolioRow',i)).join('')):'');
+ }
+ function held(t,i,p){
+   const v=Market.latest(t),type=I.kind(t),value=Market.aum(t);
+   const head='<span class="posTop"><strong class="flex wrap">'+esc(t.n)+'</strong><b class="num wrap">'+money(value,p.ccy)+'</b></span>';
+   const code='<span class="posTop"><small class="wrap">'+type+' · '+esc(t.c)+'</small>'+
+    (p.ccy!=='CNY'?'<small class="num">≈ '+money(value*(m.priceFX||m.rates)[p.ccy])+'</small>':'')+'</span>';
+   return btn('part',head+code+
+    '<span class="posUnits">'+units(t,p.ccy)+'</span><small>'+esc(v.at)+(v.feed&&type==='美股'?' 美东':'')+
+    Pricing.state(t.g+':'+Market.key(t))+'</small>','held',i);
+ }
+ function portfolio(){
+   const positions=m.positions||[],specific=positions[group];
+   const top=head('持仓明细',btn('quotes','估值与汇率'))+
+    '<div class="card folioTotal"><small>'+esc(specific?specific.bank:'总市值')+' · 折合人民币</small><div class="total wrap">'+money(specific?specific.cny:total())+'</div>'+
+    (specific?btn('allHoldings','查看全部持仓 '+ic('next')):'')+'</div>';
+   return top+(positions.length?positions.map((p,g)=>{
+     if(specific&&g!==group)return '';
+     const entries=(m.securities||[]).map((t,i)=>[t,i]).filter(([t])=>t.g===g&&!db.manualMarks?.[g]);
+     return title('<span class="wrap">'+esc(p.bank)+'</span>','<span class="num wrap">'+money(p.value,p.ccy)+'</span>')+
+       list(entries.length?entries.map(([t,i])=>held(t,i,p)).join(''):
+       action('mark',esc(p.product),'仅有总市值 · '+esc(db.manualMarks?.[g]?.date||p.firstDate||db.asof),g));
+   }).join(''):empty('还没有持仓'))+btn('local-holding',ic('plus')+'登记持仓','soft full mt');
+ }
+ function line(x){
+   const [prefix,g,mode]=x.id.split(':'),fx=prefix==='f',t=m.securities?.find(t=>I.assetId(t)===x.id);
+   const p=m.positions?.[+g],type=fx?'汇率':t?I.kind(t):'市值';
+   const name=fx?x.ccy+(mode==='cash'?' 现钞':' 现汇'):t?.n||p?.product||'持仓';
+   const quantity=fx?'折算本金 '+money(x.q,x.ccy):t?localUnits(x.q)+' '+I.unit(t):'手动核对';
+   const amounts=fx?'每 100 '+esc(x.ccy)+' 折人民币':(t&&I.unit(t)==='股'?'单价':t?'净值':'总额')+' · '+esc(x.ccy);
+   const factor=fx?100:1;
+   const diff=(x.now-x.old)*factor;
+   const perUnit=(diff>0?'+':'')+localUnits(diff);
+   return '<div class="changeLine"><div class="posTop"><strong class="flex wrap">'+esc(name)+'</strong>'+delta(L.round(x.cny))+'</div>'+
+    '<div class="posTop"><small class="wrap">'+type+' · '+esc(quantity)+'</small>'+
+    (!fx&&x.ccy!=='CNY'?'<span class="num wrap">'+signed(x.change,x.ccy)+'</span>':'')+'</div>'+
+    '<div class="changePrice wrap">'+amounts+'　'+localUnits(x.old*factor)+' → '+localUnits(x.now*factor)+' ('+perUnit+')</div>'+
+    '<small>'+esc(x.at)+(type==='美股'&&x.at.length>10?' 美东':'')+(p?' · '+esc(p.bank):'')+'</small></div>';
+ }
+ function valuation(){
+   const day=L.day(),s=I.snapshot(db,selectedDay||day),current=s.day===day;
+   const rows=s.rows.slice().sort((a,b)=>Math.abs(b.cny)-Math.abs(a.cny));
+   const dates=[day,...(db.valuationDays||[]).map(b=>b.day).filter(x=>x!==day)];
+   const select=dates.length>1?'<select aria-label="估值日期" id="changeDay">'+dates.map(d=>option(d,d===day?'今天':d,s.day)).join('')+'</select>':'';
+   return head('估值变动',btn('quotes','估值与汇率'))+
+     '<div class="card folioTotal" data-ledger-day="'+day+'"><div class="spread"><small>'+(current?'今日':'当日')+'合计 · 人民币</small>'+select+'</div>'+
+     '<div class="total">'+(s.at?delta(s.total):'待更新')+'</div>'+
+     '<small>'+esc(s.at||day)+' 北京时间</small></div>'+
+     (current?'<div class="spread">'+btn('quotes',Pricing.summary()+ic('next'),'quoteStatus wrap')+btn('portfolio','持仓明细 '+ic('next'))+'</div>':'')+
+     (rows.length?list(rows.map(line).join('')):empty(s.at?'当日估值没有变动':'当天还没有有效的估值更新'))+
+     '<details class="how"><summary>如何计算</summary>按北京时间汇总当天收到的报价和手动核价，第一笔对比上次有效估值。先按更新前的汇率计算持仓涨跌，再按更新后的外币净额计算汇兑变动。金额按每次更新累加，显示最近一次变动时的份额和本金。未更新的项目沿用原值，买卖和转账不计入。保留最近 30 个有更新的日期。</details>';
+ }
+ document.addEventListener('change',e=>{
+   if(e.target.id==='changeDay'){selectedDay=e.target.value===L.day()?'':e.target.value;goto('valuation',false)}
+ });
+ function refreshHome(){
+   const x=$('.dailyMove');if(x)x.outerHTML=movement();
+ }
+ function rollover(){
+   if(!['home','assets','portfolio','valuation','quotes'].includes(page))return;
+   const old=$('#view [data-ledger-day]');
+   if(!old||old.dataset.ledgerDay===L.day())return;
+   if(page==='home'){
+     $('#entryDay').textContent=L.day();
+     $('#cashFlow').outerHTML=flow();
+     $('#homeDue')?.remove();
+     const sub=$('.subHome');
+     if(sub)sub.outerHTML=SubUI.summary()+reminders();
+     refreshHome();
+   }else goto(page,false);
+ }
+ function act(a,d){
+   switch(a){
+    case 'homePeriod':{
+      if(d===period||!['今天','本周'].includes(d))break;
+      period=d;
+      const old=$('#cashFlow'),next=document.createElement('div');
+      next.innerHTML=flow();
+      old.querySelector('h2').textContent=next.querySelector('h2').textContent;
+      old.querySelector('.flowSwitch').dataset.week=String(period==='本周');
+      old.querySelectorAll('[data-act="homePeriod"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===period)));
+      old.querySelector('.flowRead').replaceWith(next.querySelector('.flowRead'));
+      break;
+    }
+    case 'homeHistory':
+      range={...Period.empty(),...Period.dates(period,L.day())};
+      term='';rangeOpen=false;limit=50;showCategoryTotals=false;goto('history',true,false,true);break;
+    case 'portfolio':group=d===''?-1:+d;goto('portfolio');break;
+    case 'allHoldings':group=-1;goto('portfolio');break;
+    case 'valuation':selectedDay='';goto('valuation');break;
+    case 'dueList':goto('repay');break;
+    case 'repayDetail':repayIndex=+d;goto('repayDetail');break;
+    case 'saveRepay':saveRule();break;
+    case 'repayDraft':{
+      const a=m.accounts[repayIndex];
+      start([{type:'还款',ccy:a.ccy,target:a.n,memo:a.n+'还款'}]);break;
+    }
+    default:return false;
+   }
+   return true;
+ }
+ return {flow,reminders,repay,repayDetail,ruleLink,movement,units,assets,portfolio,valuation,refreshHome,rollover,act};
+})();

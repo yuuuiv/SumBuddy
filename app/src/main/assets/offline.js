@@ -196,7 +196,7 @@ const LocalUI=(()=>{
  function finish(){
    checkAck();
    if(page!=='localReview'||!proposed||db!==snapshot)throw Error('请重新预览');
-   persist(proposed);
+   persist(kind==='fx'?Insights.track(m,proposed):proposed);
    const create=kind==='new';
    if(create){reset();App.ready()}
    const status=kind==='receipt'?'已到账':kind==='order'?'全部':'';
@@ -218,11 +218,11 @@ const LocalUI=(()=>{
  function pricePage(){
    const rows=(m.positions||[]).flatMap((p,i)=>{
      const entries=(db.securities||[]).map((t,j)=>[t,j]).filter(([t])=>t.g===i);
-     if(entries.length&&!db.manualMarks?.[i])return entries.map(([t,j])=>action('part',esc(t.n),esc(t.c)+' · '+money(Market.aum(t),p.ccy)+Pricing.line(t),j));
+     if(entries.length&&!db.manualMarks?.[i])return entries.map(([t,j])=>action('part',esc(t.n),esc(t.c)+' · '+money(Market.aum(t),p.ccy)+'<br>'+Dashboard.units(t,p.ccy)+Pricing.line(t),j));
      return [action('mark',esc(p.product),esc(db.manualMarks?.[i]?.date||p.firstDate||db.asof)+' · '+money(p.value,p.ccy),i)];
    });
    const currency=B.activeCurrencies(db);
-   return head('估值与汇率')+Pricing.panel()+
+   return head('估值与汇率')+Pricing.panel()+Dashboard.movement()+
      title('持仓',btn('local-holding',ic('plus')+'登记持仓'))+
      (rows.length?list(rows.join('')):empty('还没有登记投资持仓'))+
      ((db.securities||[]).some(t=>t.wm&&!db.manualMarks?.[t.g])?btn('pic',ic('img')+'从持仓截图核对净值','soft full mt'):'')+

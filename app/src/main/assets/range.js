@@ -7,6 +7,7 @@ const Period=(()=>{
   let start='',end=day;
   switch(preset){
    case '今天':start=day;break;
+   case '本周':start=date(y,m,d.getUTCDate()-(d.getUTCDay()+6)%7);break;
    case '近7天':start=date(y,m,d.getUTCDate()-6);break;
    case '近30天':start=date(y,m,d.getUTCDate()-29);break;
    case '本月':start=date(y,m,1);break;

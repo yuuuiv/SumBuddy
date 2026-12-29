@@ -275,7 +275,10 @@ const Reconcile=(()=>{
      checkBase(parse(db.sheet14.raw),parse(raw));
      ok(raw[5],'当前表格没有「订阅计划」页，请先核对绑定的表格');
      p={onlySubs:true,ops:[],up:[],down:[],conflicts:[],skips:[],remaining:[],impact:impact(raw,[]),raw,data:L.copy(db)};
-   }else p=ledgerPlan(db,raw);
+   }else{
+     p=ledgerPlan(db,raw);
+     if(raw[3].some(x=>x.length>4))(typeof module==='undefined'?Insights:require('./insights.js')).mergeDates(p,raw[3]);
+   }
    if(raw[5]){
      schedules().merge(db,raw,p,options.decisions);
      if(p.ops.length>80)p.conflicts.push('单次最多提交 80 项，可先从自动续费页单独同步订阅');
@@ -429,6 +432,8 @@ const Reconcile=(()=>{
      data.sheet14.raw[5]=L.copy(raw[5]);
      return L.validate(data);
    }
+   const dates=rows=>JSON.stringify(rows[3].filter(x=>x.length>4).map(x=>[x[0],x[4],x[5]]));
+   ok(dates(p.raw)===dates(raw),'还款日已变化，请重新核对');
    const remote=parse(raw);checkBase(parse(p.raw),remote);
    for(const op of p.ops){
      if(op.kind==='sub')continue;

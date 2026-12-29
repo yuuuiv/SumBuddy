@@ -1,0 +1,65 @@
+/* Home and asset summaries share the ledger's theme and numeral system. */
+.cashFlow.card{margin:0 0 12px;padding:8px 15px 0}
+.cashFlow h2{font-size:16px}
+.flowSwitch{display:flex;position:relative;background:var(--tint);padding:3px;border-radius:12px;isolation:isolate}
+.flowSwitch:before{content:"";position:absolute;inset:3px auto 3px 3px;width:calc(50% - 3px);background:var(--sheet);border-radius:9px;box-shadow:0 1px 4px #14255217;z-index:-1}
+.flowSwitch[data-week=true]:before{transform:translateX(100%)}
+.flowSwitch button{min-height:30px;font-size:13px;width:55px;color:var(--muted);font-weight:500}
+.flowSwitch button[aria-pressed=true]{color:var(--blue);font-weight:700}
+.flowRead{display:block;width:100%;text-align:left}
+.flowPair{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:7px 0 10px;line-height:1.25}
+.flowPair>span{min-width:0}
+.flowPair small,.flowFoot,.dailyMove,.dueHead,.dueItem,.posTop{display:flex;align-items:center;gap:6px}
+.flowPair small{gap:4px;font-size:12px}
+.flowPair small svg{width:15px;height:15px;stroke-width:2.3}
+.flowPair small:first-child svg{color:var(--blue)}
+.flowPair>span:first-child small svg{color:var(--green)}
+.flowPair b{display:block;font-size:clamp(18px,5vw,23px);letter-spacing:-.35px;overflow-wrap:anywhere;margin-top:2px}
+.flowFoot{border-top:1px solid var(--line);font-size:13px;min-height:39px;justify-content:space-between}
+.flowFoot small{font-size:12px;flex:1}
+.flowFoot b{font-size:14px}
+.flowFoot span{max-width:62%;text-align:right}
+.flowFoot svg,.dueBox svg,.dailyMove svg,.portfolioRow svg{width:15px;height:17px;color:var(--muted)}
+.wealthHome.card,.dueBox.card{padding:0 14px;margin-top:10px}
+.wealthHome .bigbtn{padding:10px 0}
+.dailyMove,.dueHead,.dueItem{width:100%;font-size:14px;font-weight:500;text-align:left;min-height:43px}
+.dailyMove,.dueItem,.changeLine+.changeLine,.held+.held{border-top:1px solid var(--line)}
+.trendIcon{display:inline-flex}
+.trendIcon svg{width:18px;height:18px;color:var(--blue)}
+.dailyMove b,.dueItem b,.dueHead strong.num,.held b,.changeLine b{font-size:15px;max-width:53%;text-align:right}
+.dueHead strong.flex{font-size:15px;text-align:left}
+.dueHead{font-size:15px;font-weight:600}
+.dueHead small{font-size:12px}
+.dueItem{padding:7px 0;gap:9px}
+.dueItem small{font-size:12px;display:block}
+.dueDate{padding:6px 7px;border-radius:8px;font:600 14px var(--num);font-variant-numeric:tabular-nums;background:var(--tint);color:var(--blue)}
+.dueDate.negative{background:var(--dn);color:var(--red)}
+#repayOnce[hidden],#repayMonthly[hidden]{display:none}
+.portfolioRow svg{flex:none}
+.portfolioRow b{margin-left:auto}
+.held,.changeLine{display:block;width:100%;padding:14px 0;text-align:left;font-weight:500;line-height:1.5}
+.posTop{justify-content:space-between;align-items:baseline;gap:8px}
+.posTop strong{font-size:15px}
+.posTop .num{font-size:15px}
+.posUnits,.changePrice{display:block;font:500 14px/1.5 var(--num);font-variant-numeric:tabular-nums;color:var(--blue);margin-top:6px;overflow-wrap:anywhere}
+.held small,.changeLine small{font-size:12px}
+.quoteStatus{font-weight:400;font-size:13px;color:var(--muted);text-align:left;justify-content:flex-start;min-width:0}
+.quoteStatus svg{width:14px}
+.folioTotal small{font-size:13px}
+.folioTotal .total{font-size:28px}
+.folioTotal .total b{letter-spacing:-.55px}
+#changeDay{font-size:14px;font-weight:600;margin:0;padding:6px 8px;width:auto;min-height:38px}
+.dates{flex-wrap:wrap}
+.dates button{white-space:nowrap;padding:0 3px}
+@media(max-width:365px){
+ .cashFlow.card,.wealthHome.card,.dueBox.card{padding-left:11px;padding-right:11px}
+ .dailyMove,.dueItem{font-size:13px;gap:6px}
+ .posTop .num,.held b,.posUnits,.dailyMove b,.dueItem b,.flowFoot b{font-size:13px}
+ .flowFoot,.flowFoot small{font-size:11px;gap:3px}
+ .dates button{font-size:13px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .flowSwitch:before{transition:transform .32s cubic-bezier(.2,.8,.2,1)}
+ .flowPair{animation:flowIn .24s ease-out}
+ @keyframes flowIn{from{opacity:.6;transform:translateY(2px)}}
+}

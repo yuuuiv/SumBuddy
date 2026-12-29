@@ -5,19 +5,26 @@ const Pricing=(()=>{
  let until=0,active=null,waiting=null,report=null,message='',basis=null;
  const enabled=()=>!!db&&!db.demo&&SheetUI.enabled()&&typeof App.quotes==='function';
  const hasData=()=>{const q=Market.request(db);return !!(q.symbols||q.disclosures||q.currencies.length)};
- const safe=()=>!document.hidden&&['home','quotes','assets'].includes(page)&&!working;
+ const safe=()=>!document.hidden&&['home','quotes','assets','portfolio','valuation'].includes(page)&&!working;
  function updateView(){
   if(page==='home'){
    const n=$('#homeNet');
    if(n)n.textContent=money(L.totals(m).net);
-  }else if(page==='quotes'||page==='assets')goto(page,false);
+   Dashboard.refreshHome();
+  }else if(['quotes','assets','portfolio','valuation'].includes(page)){
+   const opened=Array.from(view.querySelectorAll('details'),el=>el.open);
+   goto(page,false);
+   view.querySelectorAll('details').forEach((el,i)=>{if(opened[i])el.open=true});
+  }
  }
  function reset(){
   if(active)active.ignored=true;
   waiting=null;pendingFx=null;basis=null;until=0;report=null;message='';
  }
  function check(manual=false){
-  if(!safe()||!enabled())return;
+  if(!safe()||!db)return;
+  Dashboard.rollover();
+  if(!enabled())return;
   const now=Date.now();
   if(waiting){
    const {snapshot,raw,started}=waiting;
@@ -25,7 +32,7 @@ const Pricing=(()=>{
    if(snapshot===db&&now-started<retry){
     try{
      report=Market.inspect(db,raw,now);
-     if(report.num)persist({...db,...report.patch,marketChecked:now});
+     if(report.num)persist(Insights.track(m,{...db,...report.patch,marketChecked:now},now));
      message='';
      if(report.failed)until=now+retry;
     }catch(e){report=null;message='本次更新失败，已保留原估值';until=now+retry}
@@ -91,7 +98,7 @@ const Pricing=(()=>{
   if(active&&!active.ignored)return '行情查询中…';
   if(db.autoPrices===false)return '自动更新已关闭';
   if(message||(report&&report.failed===report.total))return '未取到新报价 · 已保留原值';
-  if(report?.failed)return report.failed+' 项沿用旧值 · 查看详情';
+  if(report?.failed)return report.failed+' 项沿用旧值';
   return stamp()?'最近查询 '+esc(stamp().slice(5,16)):'联网自动更新';
  }
  function panel(){
@@ -103,7 +110,7 @@ const Pricing=(()=>{
    <div class="spread"><h2>${status}</h2>${btn('fetchPrice',busy?'查询中':'立即刷新','soft')}</div>
    ${stamp()?'<p class="hint">上次查询 '+esc(stamp())+' 北京时间</p>':''}
    <div class="spread"><b>前台自动更新</b>${btn('autoPrice',on?'已开启 · 关闭':'已关闭 · 开启')}</div>
-   <p class="hint">打开或返回时按需查询，前台每 15 分钟检查。保留上次有效值。只调整本机估值，不改流水和表格。</p>
+   <p class="hint">前台每 15 分钟检查，失败时保留原值。</p>
    ${hasData()?'':'<p class="hint">登记持仓代码和份额，或添加外币账户后即可查询。</p>'}
    <details class="how"><summary>行情来源与隐私</summary>腾讯行情提供股票报价和基金单位净值。银行理财取中银、工银官方披露。中行现汇、现钞分别按买入价折算。行情可能延迟，交易时段会变化。查询只使用公开代码和披露编号，不发送名称、金额、份额、流水或 Google 凭据。买卖、分红和拆股后请核对份额。</details>
   </div>`;
@@ -122,5 +129,5 @@ const Pricing=(()=>{
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(check,100)});
  if(typeof setInterval==='function')setInterval(check,60000);
- return {requestFx,check,receive,act,reset,summary,panel,line,fxLine};
+ return {requestFx,check,receive,act,reset,summary,panel,line,fxLine,state};
 })();

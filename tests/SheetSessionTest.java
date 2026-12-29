@@ -33,6 +33,12 @@ public final class SheetSessionTest {
         catch(SheetSession.Problem ex){check(ex.getMessage().contains(match));}
     }
     public static void main(String[] args)throws Exception{
+        JSONArray accounts=new JSONArray("[['信用','CNY',10,'待还'],['分期','CNY',9,'待还'],['存款','CNY',100,'正常']]");
+        JSONArray names=new JSONArray("[['记账账户'],['分期'],['存款'],[],['信用']]");
+        JSONArray dates=new JSONArray("[['到期日','来源及备注'],[46030,'私人备注'],[46031],[],['','每月 23 日还款。私人备注']]");
+        SheetSession.attachDates(accounts,names,dates);
+        check(accounts.getJSONArray(0).getInt(4)==23&&accounts.getJSONArray(1).getInt(5)==46030);
+        check(accounts.getJSONArray(2).length()==4&&!accounts.toString().contains("私人备注"));
         String id=SheetRequestsTest.id;
         JSONObject t=new JSONObject().put("kind","tx").put("row",39).put("id","XY-"+id).put("amount",19.88).put("date",46384)
              .put("account","支付宝余额").put("type","收入").put("target","").put("memo","测试");

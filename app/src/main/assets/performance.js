@@ -163,6 +163,9 @@ const PerformanceUI=(()=>{
    if(source!==db||today!==L.day()){source=db;today=L.day();prices=I.history(db);cache.clear()}
    const {start,end,scope,preset}=state,result=aggregate(start,end);
    const current=start===today;
+   const ny=Market.usSession();
+   const session=ny&&ny<today&&current&&ny>=firstDay&&db.securities?.some(t=>Market.key(t).startsWith('us'))?entry(ny)?.groups[2]:null;
+   const shortcut=session?btn('usLive','美东 '+ny.slice(5)+' 盘中 · '+(session.rows.length?(session.missing.length?'部分 ':'')+signed(session.total):'查看报价')+' ›','soft full mt'):'';
    const dates=start===end?end:start+' 至 '+end;
    const titleText=scope===5?labels[scope]:scope?labels[scope]+'估值变动':'全账本估值变动';
    const actions=btn('allocation','持仓分析 '+ic('next'));
@@ -179,7 +182,7 @@ const PerformanceUI=(()=>{
      '<small>'+dates+'</small><div class="perfNum"><div class="total">'+(result?delta(result.amount):'—')+'</div>'+
      '<span class="pRate">单利年化 <b>'+pct(result?.annual)+'</b></span></div>'+
      '<small>'+(result?(result.partial?'已知部分':'人民币合计')+(result.estimate?' · 含估算':'')+(result.annual==null?' · 年化依据不足':''):'这段时间还没有估值记录')+'</small></section>'+
-     (pull?prompt:'')+
+     shortcut+(pull?prompt:'')+
      strip('perfScope',labels,scope,'pScopes')+calendar(delta)+
      title('变动明细',btn('portfolio','持仓明细 '+ic('next')))+
      '<div class="list valGroups">'+contribution(start,end).map(g=>section(g,current)).join('')+'</div>'+
@@ -273,6 +276,11 @@ const PerformanceUI=(()=>{
    }
    if(page!=='valuation')return false;
    switch(k){
+    case 'usLive':{
+      const day=Market.usSession();
+      if(day&&day>=firstDay){choose(day,day,-1);state.scope=3;state.tab=0}
+      break;
+    }
     case 'pastQuotes':Pricing.historyRequest(true);return true;
     case 'perfPreset':{
       const i=+d;

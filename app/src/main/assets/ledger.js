@@ -3,6 +3,7 @@ const Ledger = (() => {
  const quotes=()=>typeof module==='undefined'?Market:require('./market.js');
  const types=['支出','收入','退款','利息','手续费','转账','还款','AA','垫付','指定分摊','往来收款','往来付款','闲鱼到账'];
  const splitTypes=['AA','垫付','指定分摊'];
+ const walletInterest=r=>r.type==='利息'&&r.ccy==='CNY'&&r.account?.startsWith('余额宝');
  const positive=['收入','退款','利息','往来收款','闲鱼到账'];
  const grouped=['转账','还款','往来收款','往来付款'];
  const day=(offset=0)=>new Date(Date.now()+28800000+offset*86400000).toISOString().slice(0,10);
@@ -261,7 +262,7 @@ const Ledger = (() => {
      const dst=m.accounts.find(x=>x.n===r.target);
      m.cash=round(m.cash+r.amount*(quotes().activeFX(m,dst)-balanceRate),100000000);
    }
-   r.net=grouped.includes(r.type)?0:round(sign*mine*rate);
+   r.net=walletInterest(r)||grouped.includes(r.type)?0:round(sign*mine*rate);
    m.history.push(r);
    return {r,feedback,warnings,before,after:totals(m),mine};
  }
@@ -332,6 +333,7 @@ const Ledger = (() => {
      const edited=new Map(m.categoryEdits.map(x=>[x.id,x.category]));
      for(const r of m.history)if(edited.has(r.id))r.category=edited.get(r.id);
    }
+   for(const r of m.history)if(walletInterest(r))r.net=0;
    quotes().value(m);
    // Corrections rebuild a private copy in the original order, including downstream settlements.
    for(const batch of db.batches)for(const [i,r] of batch.rows.entries()){

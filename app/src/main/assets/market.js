@@ -75,14 +75,18 @@ const Market=(()=>{
   return v.year+'-'+v.month+'-'+v.day+' '+v.hour+':'+v.minute+':'+v.second;
  }
  // Only public symbols and disclosure references cross the price bridge.
+ function usSession(now=Date.now()){
+  const at=marketNow(true,now),day=at.slice(0,10);
+  return ![0,6].includes(new Date(day).getUTCDay())&&at.slice(11)>='09:30:00'&&at.slice(11)<='16:05:00'?day:'';
+ }
  function request(d){
-  const v=(d.securities||[]).filter(t=>!d.manualMarks?.[t.g]&&(t.q||t.fills?.at(-1)?.date===fmt(Date.now()).slice(0,10)));
+  const v=(d.securities||[]).filter(t=>!d.manualMarks?.[t.g]&&(t.q||t.fills?.at(-1)?.date===marketNow(key(t).startsWith('us'),Date.now()).slice(0,10)));
   const symbols=[...new Set(v.filter(t=>!t.disclosure&&!t.icbc).map(key))].join(',');
   const disclosures=[...new Set(v.filter(t=>t.disclosure).map(t=>key(t)+'_'+t.disclosure+'_'+t.registration))].join(',');
   const currencies=fx.filter(c=>d.accounts.some(x=>x.ccy===c)||d.positions?.some(x=>x.ccy===c));
   return {symbols,disclosures,currencies};
  }
- const provider=t=>t.disclosure||t.icbc?'工银理财':t.wm?'中银理财':key(t).startsWith('jj')?'腾讯基金净值':key(t).startsWith('us')?'腾讯行情 · 美东':'腾讯行情 · 北京';
+ const provider=t=>t.disclosure||t.icbc?'工银理财':t.wm?'中银理财':key(t).startsWith('jj')?'腾讯基金净值':key(t).startsWith('us')?(t.last?.east?'东方财富 · 美东':'腾讯行情 · 美东'):'腾讯行情 · 北京';
  // Older imports stored a short security label alongside the full bank product.
  function name(t,p){
   if(!t.wm)return t.n;
@@ -91,16 +95,21 @@ const Market=(()=>{
   return t.n.startsWith(brand)?t.n:brand+'·'+t.n;
  }
  const unitPrice=(t,p)=>t.wm?p.toFixed(6):Number(p).toLocaleString('en-US',{maximumFractionDigits:9});
- function inspect(d,raw,now=Date.now()){
-  const data=new Map(),states={},patch={};let num=0,failed=0;
+ function inspect(d,raw,now=Date.now(),usOnly=false){
+  const east=new Map(),data=new Map(),states={},patch={};let num=0,failed=0;
   const status=(k,msg)=>{states[k]=msg;if(!msg)num++;else if(msg!=='暂无更新')failed++};
   for(const line of String(raw).slice(0,12000).trim().split('\n')){
    const [id,val,second,at,sell,rest]=line.trim().split('|');
+   if(sell==='east'&&rest===undefined&&/^us[A-Z]{1,6}$/.test(id)&&validAt(at)&&at.length===19&&
+      at<=marketNow(true,now+300000)&&validPrice(+val)&&validPrice(+second)&&Math.abs(val/second-1)<=.30){
+     east.set(id,{p:+val,second:+second,at,east:true});continue;
+   }
    if(rest!==undefined||sell!==undefined&&!fx.includes(id)||!validAt(at)||!validPrice(+val)||!validPrice(+second)&&second!=='0')continue;
    data.set(id,data.has(id)?null:{p:+val,second:+second,at,sell:+sell});
   }
+  for(const [id,q] of east)if(!data.get(id)||data.get(id).at<=q.at)data.set(id,q);
   const {currencies}=request(d);
-  for(const c of currencies){
+  for(const c of usOnly?[]:currencies){
    const q=data.get(c),date=d.rateDates?.[c],stamp=d.quoteAt?.[c]||d.fxAt;
    const old=stamp&&(!date||stamp.slice(0,10)>=date)?stamp:(date||d.fxDate)+' 00:00:00';
    let state='';
@@ -123,7 +132,7 @@ const Market=(()=>{
    status(c,state);
   }
   if(d.securities?.length)patch.securities=d.securities.map(t=>{
-   if(d.manualMarks?.[t.g]||t.icbc&&!t.disclosure)return t;
+   if(usOnly&&!key(t).startsWith("us")||d.manualMarks?.[t.g]||t.icbc&&!t.disclosure)return t;
    const id=key(t),q=data.get(id),us=id.startsWith('us'),fund=id.startsWith('jj')||!!t.wm;
    const prev=latest(t),k=t.g+':'+id;
    // Upgrade a cached tick in place after the market closes, without repricing it.
@@ -139,7 +148,7 @@ const Market=(()=>{
    else if(!fund&&([0,6].includes(new Date(q.at.slice(0,10)+'T00:00:00Z').getUTCDay())||
      (us?(q.at.slice(11)<'09:30:00'||q.at.slice(11)>'16:15:00'):(q.at.slice(11)<'09:25:00'||q.at.slice(11)>'17:59:59'))))state='交易时段待核实';
    status(k,state);
-   return state?t:{...t,last:{p:q.p,at:q.at,feed:true,...(fund?{}:{close:q.second})}};
+   return state?t:{...t,last:{p:q.p,at:q.at,feed:true,...(q.east?{east:true}:{}),...(fund?{}:{close:q.second})}};
   });
   return {patch,states,num,failed,total:Object.keys(states).length,seen:fmt(now)};
  }
@@ -212,7 +221,7 @@ const Market=(()=>{
    const [,spot,cash,at,sell]=lines[0];
    return asSell({p:+spot,second:+cash,at,sell:+sell},now);
  }
- return {marketNow,sample,selling,quote,inspect,request,provider,name,unitPrice,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
+ return {usSession,marketNow,sample,selling,quote,inspect,request,provider,name,unitPrice,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
 })();
 if(typeof module!=='undefined')module.exports=Market;
 

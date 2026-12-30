@@ -181,7 +181,7 @@ function historyRows(){
  const clear=filtered&&!rangeOpen?btn('reset',ic('x')+'清除筛选','clearFilters'):'';
  const summary=`<section class="summary flowSummary"><div class="resultsHead"><span>${rangeName()} · ${rows.length} 笔</span>${clear}</div><div class="figures">
  <div>收入<b class="positive">${money(inc)}</b></div><div>支出<b>${money(out)}</b></div><div>结余<b>${signed(net)}</b></div></div>
- <details class="how"><summary>人民币个人收支${neutral?'，另有 '+neutral+' 笔不计收支':''}${missing?'，'+missing+' 笔待核对':''}</summary>${accrual?'应收应付按发生日计入，后续结算不重复计算。闲鱼按发货日计净额，到账后按实收修正。缺发货日的待收只列在全部日期，已到账的沿用到账日。':'按实际收付款日期计算，未结应收应付和闲鱼待收不计入。'}分摊只算自己的份额，退款计入流入，内部转账、还款与结清本金不计收支。日期含首尾两天。</details>${rows.length?categoryStats(result):''}</section>`;
+ <details class="how"><summary>人民币个人收支${neutral?'，另有 '+neutral+' 笔不计收支':''}${missing?'，'+missing+' 笔待核对':''}</summary>${accrual?'应收应付按发生日计入，后续结算不重复计算。闲鱼按发货日计净额，到账后按实收修正。缺发货日的待收只列在全部日期，已到账的沿用到账日。':'按实际收付款日期计算，未结应收应付和闲鱼待收不计入。'}分摊只算自己的份额，退款计入流入，内部转账、还款与结清本金不计收支。余额宝利息仅计入理财估值，付款与退款照常统计。日期含首尾两天。</details>${rows.length?categoryStats(result):''}</section>`;
  if(!rows.length){
    const other=!accrual&&filtered&&Period.run(Period.project(db,m,'权责发生'),db.history.length,range,term);
    const switchBasis=other&&other.rows.length?btn('flowBasis','查看权责发生的 '+other.rows.length+' 笔'+ic('next'),'link','权责发生'):'';

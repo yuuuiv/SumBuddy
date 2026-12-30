@@ -4,6 +4,8 @@ import java.io.*;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.util.*;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
 import java.util.concurrent.*;
 import org.json.*;
 import java.util.regex.*;
@@ -28,6 +30,11 @@ final class Quotes {
         for(String group:new String[]{"cn","us","jj"}){
             List<String> subset=new ArrayList<>();
             for(String k:keys)if(k.startsWith(group)||(group.equals("cn")&&(k.startsWith("sh")||k.startsWith("sz"))))subset.add(k);
+            if(group.equals("us")&&!subset.isEmpty()){
+                List<String> ids=new ArrayList<>();
+                for(String key:subset)for(int market:new int[]{105,106,107})ids.add(market+"."+key.substring(2));
+                calls.add(()->east(get("https://push2.eastmoney.com/api/qt/ulist.np/get?secids="+String.join(",",ids)+"&fields=f2,f12,f13,f18,f124&fltt=2","UTF-8"),subset));
+            }
             if(!subset.isEmpty())calls.add(()->equities(get("https://qt.gtimg.cn/q="+String.join(",",subset),"GBK"),subset));
         }
         int count=0;
@@ -45,6 +52,25 @@ final class Quotes {
         }catch(InterruptedException e){Thread.currentThread().interrupt();}
         finally{pool.shutdownNow();}
         return report.toString();
+    }
+    static String east(String raw,List<String> allowed)throws JSONException{
+        JSONObject root=new JSONObject(raw);
+        if(root.getInt("rc")!=0)return "";
+        JSONArray rows=root.getJSONObject("data").getJSONArray("diff");
+        Map<String,String> result=new LinkedHashMap<>();
+        DateTimeFormatter fmt=DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss",Locale.US).withZone(ZoneId.of("America/New_York"));
+        for(int i=0;i<rows.length();i++){
+            JSONObject r=rows.optJSONObject(i);
+            if(r==null)continue;
+            String key="us"+r.optString("f12"),p=r.optString("f2"),prev=r.optString("f18");
+            long epoch=r.optLong("f124");
+            if(!allowed.contains(key)||!SYMBOL.matcher(key).matches()||!r.optString("f13").matches("10[567]")||
+                !price(p)||!price(prev)||epoch<1000000000L||epoch>4102444800L)continue;
+            String at=fmt.format(Instant.ofEpochSecond(epoch));
+            if(at.substring(11).compareTo("09:30:00")<0||at.substring(11).compareTo("16:00:00")>0)continue;
+            result.put(key,result.containsKey(key)?"":key+"|"+p+"|"+prev+"|"+at+"|east\n");
+        }
+        return String.join("",result.values());
     }
     static String wealth(String key,String json){
         if(!key.startsWith("wm")||!SYMBOL.matcher(key).matches())return "";

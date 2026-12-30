@@ -44,7 +44,7 @@ const Pricing=(()=>{
    if(task.onlyFx&&page==='valuation')retryAt=0;
    updateView();
  }
- let until=0,active=null,waiting=null,report=null,message='',basis=null;
+ let usDue=0,until=0,active=null,waiting=null,report=null,message='',basis=null;
  const enabled=()=>!!db&&!db.demo&&SheetUI.enabled()&&typeof App.quotes==='function';
  const hasData=()=>{const q=Market.request(db);return !!(q.symbols||q.disclosures||q.currencies.length)};
  let fxRetryAt=0;
@@ -61,7 +61,7 @@ const Pricing=(()=>{
  function reset(){
   if(active)active.ignored=true;
   past=null;historyNote='';retryAt=fxRetryAt=0;
-  waiting=null;pendingFx=null;basis=null;until=0;report=null;message='';
+  waiting=null;pendingFx=null;usDue=0;basis=null;until=0;report=null;message='';
  }
  function check(manual=false){
   if(!safe()||!db)return;
@@ -70,21 +70,21 @@ const Pricing=(()=>{
   historyDone();
   const now=Date.now();
   if(waiting){
-   const {snapshot,raw,started}=waiting;
+   const {snapshot,raw,started,usOnly}=waiting;
    waiting=null;
    if(snapshot===db&&now-started<retry){
     try{
      const lines=raw.split('\n'),prices=lines.filter(x=>!x.startsWith('#')).join('\n');
      const archive=lines.filter(x=>x.startsWith('#')).map(x=>x.slice(1)).join('\n');
-     report=Market.inspect(db,prices,now);
-     let updated=report.num?Insights.track(m,{...db,...report.patch,marketChecked:now},now):db;
+     report=Market.inspect(db,prices,now,usOnly);
+     let updated=report.num?Insights.track(m,{...db,...report.patch,...(usOnly?{}:{marketChecked:now})},now):db;
      if(archive){
        const merged=Returns.merge(updated,archive,now);
        if(merged.count&&JSON.stringify(updated.series)!==JSON.stringify(merged.data.series))updated=merged.data;
      }
      if(updated!==db)persist(updated);
      message='';
-     if(report.failed)until=now+retry;
+     if(!usOnly&&report.failed)until=now+retry;
     }catch(e){report=null;message='本次更新失败，已保留原估值';until=now+retry}
     updateView();historyDone();return;
    }
@@ -99,12 +99,14 @@ const Pricing=(()=>{
   const needsSell=req.currencies.some(c=>!Market.selling(db,c)||db.priceFX?.[c]!==db.sellQuotes[c].rate);
   if(!active&&!waiting&&page==='valuation')historyRequest();
   const missingClose=db.securities?.some(t=>t.q&&!db.manualMarks?.[t.g]&&/^(sh|sz|us)/.test(Market.key(t))&&t.last?.feed&&!t.last.close);
-  if(!manual&&(now<until&&until-now<=interval||!changed&&!needsSell&&!missingClose&&!until&&age>=0&&age<interval))return;
+  const usOnly=!manual&&(now<until&&until-now<=interval||!changed&&!needsSell&&!missingClose&&!until&&age>=0&&age<interval);
+  const us=req.symbols.split(',').filter(x=>x.startsWith('us')).join(',');
+  if(usOnly&&(!us||!Market.usSession(now)||now<usDue))return;
   if(manual&&until-now>interval-5000&&until-now<=interval)return toast('刚刚查询过，请稍后再试');
-  const task={snapshot:db,started:now,bank:!!req.currencies.length};
-  active=task;until=now+interval;message='';
+  const task={snapshot:db,started:now,usOnly,bank:!usOnly&&!!req.currencies.length};
+  active=task;usDue=now+55000;if(!usOnly)until=now+interval;message='';
   try{
-   if(!App.quotes(req.symbols,req.disclosures,!!req.currencies.length))throw Error();
+   if(!App.quotes(usOnly?us:req.symbols,usOnly?"":req.disclosures,task.bank))throw Error();
    if(page!=='valuation'&&req.currencies.length)historyRequest();
    if(page==='quotes'||page==='assets')updateView();
   }catch(e){active=null;until=now+retry;message='暂时无法联网，已保留原估值';updateView()}
@@ -165,9 +167,9 @@ const Pricing=(()=>{
    <div class="spread"><h2>${status}</h2>${btn('fetchPrice',busy?'查询中':'立即刷新','soft')}</div>
    ${stamp()?'<p class="hint">上次查询 '+esc(stamp())+' 北京时间</p>':''}
    <div class="spread"><b>前台自动更新</b>${btn('autoPrice',on?'已开启 · 关闭':'已关闭 · 开启')}</div>
-   <p class="hint">前台每 15 分钟检查，失败时保留原值。</p>
+   <p class="hint">前台美股常规交易时段约每分钟查美股，其他行情每 15 分钟检查，失败时保留原值。</p>
    ${hasData()?'':'<p class="hint">登记持仓代码和份额，或添加外币账户后即可查询。</p>'}
-   <details class="how"><summary>行情来源与隐私</summary>腾讯行情提供股票报价和基金单位净值。银行理财取中银、工银官方披露。资产估值和新记账默认使用中国银行现汇卖出价。汇率历史取汇率吧记录的中行北京时间 23:00 采样。行情可能延迟，交易时段会变化。查询只使用公开代码和披露编号，不发送名称、金额、份额、流水或 Google 凭据。买卖、分红和拆股后请核对份额。</details>
+   <details class="how"><summary>行情来源与隐私</summary>腾讯行情提供股票报价和基金单位净值，美股同时查询东方财富。银行理财取中银、工银官方披露。资产估值和新记账默认使用中国银行现汇卖出价。汇率历史取汇率吧记录的中行北京时间 23:00 采样。行情可能延迟，交易时段会变化。查询只使用公开代码和披露编号，不发送名称、金额、份额、流水或 Google 凭据。买卖、分红和拆股后请核对份额。</details>
   </div>`;
  }
  function state(k){

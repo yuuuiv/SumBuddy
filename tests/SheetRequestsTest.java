@@ -32,6 +32,17 @@ public final class SheetRequestsTest {
         catch(SheetRequests.Invalid expected){}
     }
     public static void main(String[] args)throws Exception{
+        JSONObject f=fixture(false,false,false,false);
+        f.getJSONArray("sheets").remove(1);
+        JSONArray row=f.getJSONArray("sheets").getJSONObject(0).getJSONArray("data").getJSONObject(0)
+            .getJSONArray("rowData").getJSONObject(0).getJSONArray("values");
+        row.put(new JSONObject().put("userEnteredValue",new JSONObject().put("stringValue","ZY-demo")));
+        JSONArray memo=new JSONArray().put(new JSONObject().put("kind","txMemo").put("row",39)
+            .put("id","ZY-demo").put("prior","").put("memo","=literal"));
+        JSONArray updates=SheetRequests.prepare(q->f,memo);
+        if(updates.length()!=1||updates.getJSONObject(0).getJSONObject("updateCells").getJSONObject("start").getInt("columnIndex")!=5)throw new AssertionError();
+        row.getJSONObject(5).put("userEnteredValue",new JSONObject().put("formulaValue","=1"));
+        refused(memo,f);
         JSONObject t=new JSONObject().put("kind","tx").put("row",39).put("id","XY-"+id).put("amount",19.88).put("date",46384)
              .put("account","电子钱包").put("type","收入").put("target","").put("memo","=should remain literal");
         JSONObject o=new JSONObject().put("kind","change").put("id",id).put("row",43).put("status","已到账").put("received",19.88)

@@ -6,6 +6,30 @@ const head=Object.assign([],{7:'状态',15:'交易编号'});
 const accounts=[[cny,'CNY',9000],[jpy,'JPY',0],[usd,'USD',0]];
 const raw=[[head],[Object.assign([],{6:'实收金额',13:'订单编号'})],[[.006,.016]],accounts];
 const blank={v:1,asof:date,fxDate:date,rates:{CNY:1,JPY:.05,USD:7},accounts:accounts.map(([n,ccy,b])=>({n,ccy,b})),cash:9000,orders:[],friends:[],history:[],batches:[],sheet14:R.bind(L.copy(raw))};
+{
+ const id='ZY-sample',base=L.copy(raw);
+ base[0].push([serial,cny,10,'支出','','旧备注','','已入账',-10,0,'CNY',1,'',0,'',id]);
+ const db={...blank,sheet14:R.bind(base),localCorrections:[{kind:'row',id}],
+   history:[{date,id,account:cny,ccy:'CNY',amount:10,type:'支出',memo:'平台 · 旧备注',net:-10}]};
+ const p=R.plan(db,base);
+ assert.deepEqual(p.ops.map(o=>o.kind),['txMemo']);
+ assert.deepEqual(p.impact.balances,[]);
+ assert.throws(()=>R.finish(p,base));
+ const after=L.copy(base);
+ after[0][1][5]='平台 · 旧备注';
+ assert.equal(R.plan(db,after).ops.length,0);
+ const done=R.finish(p,after);
+ assert.equal(R.plan(done,after).ops.length,0);
+ assert.equal(L.replay(done).cash,9000);
+ after[0][1][5]='另一端';
+ assert.throws(()=>R.plan(db,after));
+ const wallet={...blank,accounts:[{n:'余额宝可用',ccy:'CNY',b:9000}],history:[{id,date,account:'余额宝可用',ccy:'CNY',type:'利息',amount:1,net:1}]};
+ const replay=L.replay(wallet);
+ assert.equal(replay.history[0].net,0);
+ const g={rows:[],missing:[]};
+ require(src+'returns').incomes(wallet,replay,date,{},g);
+ assert.equal(g.rows[0].cny,1);
+}
 const history=[{id:'sample-1',date,account:cny,amount:204,type:'转账',target:jpy,net:0,ccy:'CNY'},{id:'sample-2',date,account:jpy,amount:4000,type:'转账',target:usd,net:0,ccy:'JPY'}];
 const legs=[4200,28.6];
 const updated=L.copy(raw);

@@ -243,7 +243,8 @@ final class SheetRequests {
         Map<Integer,JSONObject> nativePayments=new HashMap<>();
         for(int i=0;i<ops.length();i++){
             JSONObject op=ops.getJSONObject(i);
-            boolean tx=op.getString("kind").equals("tx");
+            boolean memo="txMemo".equals(op.getString("kind"));
+            boolean tx=memo||op.getString("kind").equals("tx");
             check(unique.add(op.getString("id")));
             boolean edit=op.getString("kind").equals("friendEdit");
             boolean friend=edit||op.getString("kind").equals("friend");
@@ -256,7 +257,7 @@ final class SheetRequests {
             String s=tx?TX:friend?FR:XY;
             check(tx?row>=6&&row<=1205:friend?row>=(edit&&op.has("link")?6:1270)&&row<=1705:row>=5&&row<=250);
             check(targets.put(key(s,row),op)==null);
-            if(tx&&foreign(op)&&op.getString("type").startsWith("往来")){
+            if(tx&&!memo&&foreign(op)&&op.getString("type").startsWith("往来")){
                 int fr=op.getInt("projectRow");
                 check(fr>=6&&fr<=1705);
                 String c=currency(op);
@@ -289,6 +290,15 @@ final class SheetRequests {
                 JSONArray rows=block.optJSONArray("rowData");
                 JSONArray cells=rows==null||rows.length()==0?null:rows.getJSONObject(0).optJSONArray("values");
                 if(cells==null)cells=new JSONArray();
+                if(tx&&kind.equals("txMemo")){
+                    writable(protect,row,5);
+                    check(cells.length()>15&&op.getString("id").equals(cells.getJSONObject(15).getJSONObject("userEnteredValue").getString("stringValue")));
+                    JSONObject cell=cells.getJSONObject(5),old=cell.optJSONObject("userEnteredValue");
+                    check(!cell.has("chipRuns")&&(old==null||old.has("stringValue"))&&
+                          op.getString("prior").equals(old==null?"":old.getString("stringValue")));
+                    put(requests,s,row,6,op.getString("memo"));
+                    continue;
+                }
                 if(SUB.equals(title)){
                     check("sub".equals(kind));
                     subscription(requests,s,row,cells,protect,op);

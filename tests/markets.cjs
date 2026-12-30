@@ -10,6 +10,12 @@ db=B.addPosition(db,{name:'fund',b:'10',ccy:'CNY',track:true,units:'10',symbol:'
 db=B.addPosition(db,{name:'test',b:'10',ccy:'USD',track:true,securityType:'boc',units:'10',symbol:'TESTUSD',quoteDay:'2025-07-01'});
 db.fxDate='2025-07-01';delete db.rateDates;
 const data='usXYZ|4.2|4|2025-07-02 16:00:01\njj111111|1.02|0|2025-07-02\nwmTESTUSD|1.01|0|2025-07-02\nUSD|710|699|2025-07-03 03:00:00|715';
+const midnight=Date.parse('2025-07-03T00:24:00+08:00');
+assert.equal(M.usSession(midnight),'2025-07-02');
+assert.equal(M.usSession(Date.parse('2026-12-30T00:24:00+08:00')),'2026-12-29');
+const tick=M.inspect(db,'usXYZ|4.1|4|2025-07-02 12:00:00\nusXYZ|4.2|4|2025-07-02 12:23:00|east',midnight,true);
+assert.equal(tick.patch.securities[0].last.p,4.2);
+assert.equal(tick.total,1);
 const old=JSON.stringify(db);
 assert.deepEqual(M.request(db),{symbols:'usXYZ,jj111111,wmTESTUSD',disclosures:'',currencies:['USD']});
 const r=M.inspect(db,data,now);

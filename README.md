@@ -4,6 +4,11 @@ Sum 是合计，Buddy 是搭子。SumBuddy 是一个 Android 记账工具，可�
 
 [下载最新版 SumBuddy.apk](https://github.com/yuuuiv/SumBuddy/releases/latest/download/SumBuddy.apk) · [版本记录](https://github.com/yuuuiv/SumBuddy/releases)
 
+## 1.12.6 更新
+
+- 普通收支同一字段两端都改过时，手机显示上次同步值、手机值和表格值。逐项选择「保留手机」或「保留表格」，再点一次可撤销。
+- 全部选好后核对双方修改和余额变化，确认才写入。返回或重新读取会放弃选择。不同字段仍自动合并。
+
 ## 1.12.5 更新
 
 - 在 Google 表格修改普通收支的日期、同币种账户、原币金额、类型、备注和分类（V 列）后，手机同步时会预览字段和余额变化。确认后更新原记录。

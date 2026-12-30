@@ -22,7 +22,7 @@ const blank={v:1,asof:date,fxDate:date,rates:{CNY:1,JPY:.05,USD:7},accounts:acco
  assert.equal(R.plan(done,after).ops.length,0);
  assert.equal(L.replay(done).cash,9000);
  after[0][1][5]='另一端';
- assert.throws(()=>R.plan(db,after));
+ assert.equal(R.plan(db,after).fieldChoices[0].field,'memo');
  const wallet={...blank,accounts:[{n:'余额宝可用',ccy:'CNY',b:9000}],history:[{id,date,account:'余额宝可用',ccy:'CNY',type:'利息',amount:1,net:1}]};
  const replay=L.replay(wallet);
  assert.equal(replay.history[0].net,0);
@@ -55,7 +55,7 @@ const blank={v:1,asof:date,fxDate:date,rates:{CNY:1,JPY:.05,USD:7},accounts:acco
  assert.deepEqual(cat.impact.balances,[]);
  assert.throws(()=>R.finish(cat,after));
  after[0][1][21]='其他';
- assert.throws(()=>R.plan(done,after));
+ assert.equal(R.plan(done,after).fieldChoices[0].field,'category');
 }
 {
  const C=require(src+'corrections'),Cats=require(src+'categories'),id='ZY-edit-1';
@@ -102,12 +102,34 @@ const blank={v:1,asof:date,fxDate:date,rates:{CNY:1,JPY:.05,USD:7},accounts:acco
  assert.equal(merge.ops[0].next.amount,16);
  assert.equal(merge.ops[0].next.category,'购物');
  assert.deepEqual(merge.impact.balances,[]);
- assert.throws(()=>R.plan(phone,remote),/分类两端都改过/);
+ assert.equal(R.plan(phone,remote).fieldChoices[0].field,'category');
  const changedAgain=L.copy(remote);
  changedAgain[0][1][2]=22;
  assert.throws(()=>R.finish(pull,changedAgain));
  const corrected=C.saveRow(saved,m,id,{...C.makeDraft(saved,m,id).input,amount:'12',account:'新账户'}).data;
- assert.throws(()=>R.plan(corrected,remote),/原币金额两端都改过/);
+ const conflict=R.plan(corrected,remote);
+ assert.equal(conflict.fieldChoices[0].field,'amount');
+ assert.throws(()=>R.finish(conflict,remote));
+ const fieldDecisions=new Map([[id+':amount','sheet']]);
+ const accept=R.plan(corrected,remote,{fieldDecisions});
+ assert.equal(accept.ops.length,0);
+ assert.equal(L.replay(R.finish(accept,remote)).history[0].amount,16);
+ const both=Cats.revise(corrected,L.replay(corrected).history,[{id,category:'购物'}]);
+ const partial=R.plan(both,remote,{fieldDecisions});
+ assert.equal(partial.fieldChoices.length,2);
+ assert.ok(partial.conflicts.length);
+ fieldDecisions.set(id+':amount','phone');
+ fieldDecisions.set(id+':category','sheet');
+ const resolved=R.plan(both,remote,{fieldDecisions});
+ assert.equal(resolved.ops.length,1);
+ assert.equal(resolved.ops[0].next.amount,12);
+ assert.equal(resolved.ops[0].next.category,'日用');
+ assert.equal(resolved.impact.balances[0].next,88);
+ const written=L.copy(remote);
+ written[0][1][2]=12;written[0][1][8]=-12;written[3][3][2]=88;
+ const final=R.finish(resolved,written);
+ assert.equal(L.replay(final).history[0].category,'日用');
+ assert.equal(R.plan(final,written).ops.length,0);
  const changed=Cats.revise(corrected,L.replay(corrected).history,[{id,category:'购物'}]);
  const update=R.plan(changed,sheet);
  assert.equal(update.ops.length,1);

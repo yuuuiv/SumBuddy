@@ -410,7 +410,7 @@ const Reconcile=(()=>{
      ok(raw[5],'当前表格没有「订阅计划」页，请先核对绑定的表格');
      p={onlySubs:true,ops:[],up:[],down:[],conflicts:[],skips:[],remaining:[],impact:impact(raw,[]),raw,data:L.copy(db)};
    }else{
-     p=ledgerPlan(db,raw,options.friendDecisions);
+     p=ledgerPlan(db,raw,options.friendDecisions,options.fieldDecisions);
      if(raw[3].some(x=>x.length>4))(typeof module==='undefined'?Insights:require('./insights.js')).mergeDates(p,raw[3]);
    }
    if(raw[5]){
@@ -422,9 +422,10 @@ const Reconcile=(()=>{
  }
  // Compare each editable field to the last confirmed sheet. Apply only the
  // remote part to a detached book, then plan uploads against that same row.
- function pullCorrections(db,raw,base,cloud,down){
+ function pullCorrections(db,raw,base,cloud,down,choices,decisions,marked){
    const C=typeof module==='undefined'?Corrections:require('./corrections.js');
    let m;
+   const changes=[];
    for(const [id,old] of base.T){
      const next=cloud.T.get(id);
      if(!next||eqT(old,next)||!simple(old)||!simple(next)||id.startsWith('XY-'))continue;
@@ -446,10 +447,24 @@ const Reconcile=(()=>{
      const change={},diff=[];
      for(const k of keys){
        if(local[k]===next[k])continue;
-       ok(local[k]===old[k],where+' · '+editable[k]+'两端都改过，手机为「'+local[k]+'」，表格为「'+next[k]+'」，请先核对');
+       if(local[k]!==old[k]){
+         const key=id+':'+k,side=decisions?.get(key);
+         const selected=side==='sheet'||side==='phone'?side:'';
+         choices.push({id:key,txId:id,field:k,label:editable[k],ccy:next.ccy,row:next.row,
+           date:old.date,memo:old.memo,original:old[k],phone:local[k],sheet:next[k],selected});
+         if(selected!=='sheet'){
+           if(selected==='phone')marked.add(r.id);
+           continue;
+         }
+       }
        change[k]=next[k];
-       diff.push(editable[k]+'：'+(old[k]||'空')+' → '+(next[k]||'空'));
+       diff.push(editable[k]+'：'+(local[k]||'空')+' → '+(next[k]||'空'));
      }
+     changes.push({id,next,where,r,local,change,diff,matched:eqT(local,next)});
+   }
+   // Never apply a partial combination of unresolved account, type and amount choices.
+   if(choices.some(x=>!x.selected))return db;
+   for(const {id,next,where,r,local,change,diff,matched} of changes){
      if(diff.length){
        const input={...C.makeDraft(db,m,r.id).input,...change};
        const result=C.saveRow(db,m,r.id,input);
@@ -457,20 +472,24 @@ const Reconcile=(()=>{
        ok(eqT(actual,{...local,...change}),where+' · 更正后字段不一致，请核对');
        db=result.data;m=result.after;
      }
-     down.push((diff.length?'更新手机 · ':'已核对相同更正 · ')+where+(diff.length?' · '+diff.join(' · '):''));
+     if(diff.length||matched)down.push((diff.length?'更新手机 · ':'已核对相同更正 · ')+where+(diff.length?' · '+diff.join(' · '):''));
      base.T.set(id,next);
    }
    return db;
  }
- function ledgerPlan(db,raw,decisions){
+ function ledgerPlan(db,raw,decisions,fieldDecisions){
    ok(!db.demo&&db.sheet14?.v===1,'请先用个人更新包补充这份账本，演示账本不能连接');
    const cloud=parse(raw),base=parse(db.sheet14.raw);
    const remote={...cloud,F:new Map(cloud.F),sources:new Map(cloud.sources)};
    const ops=[],up=[],down=[],skips=[],conflicts=[];
-   db=pullCorrections(L.copy(db),raw,base,cloud,down);
+   const fieldChoices=[],marked=new Set((db.localCorrections||[]).filter(x=>x.kind==='row').map(x=>x.id));
+   db=pullCorrections(L.copy(db),raw,base,cloud,down,fieldChoices,fieldDecisions,marked);
+   if(fieldChoices.some(x=>!x.selected)){
+     conflicts.push('请选择流水冲突字段');
+     return {fieldChoices,ops,up,down,skips,remaining:[],conflicts,data:db,raw,impact:null};
+   }
    const review=raw[4]?reviewFriends(db,remote,base,decisions,ops,up,down,conflicts):null;
    const edited=new Set();
-   const marked=new Set((db.localCorrections||[]).filter(x=>x.kind==='row').map(x=>x.id));
    for(const x of db.categoryEdits||[])marked.add(x.id);
    for(const r of L.replay(db).history){
      if(r.basis||!simple(r)||r.order||r.accrual)continue;
@@ -508,10 +527,12 @@ const Reconcile=(()=>{
      }else continue;
      edited.add(r.id);
    }
+   for(const x of fieldChoices)if(x.selected==='phone'&&!ops.some(o=>o.kind==='txEdit'&&o.id===x.txId&&o.next[x.field]===x.phone))
+     conflicts.push('第 '+x.row+' 行的'+x.label+'无法写入，请核对账户和币种或保留表格值');
    if(edited.size&&db.localCorrections)db.localCorrections=db.localCorrections.filter(x=>x.kind!=='row'||!edited.has(x.id));
    checkBase(base,cloud,review?.ack);
    const friendChoices=review?.review||[];
-   if(conflicts.length)return {friendChoices,ops,up,down,skips,remaining:[],conflicts,data:db,raw,impact:null};
+   if(conflicts.length)return {fieldChoices,friendChoices,ops,up,down,skips,remaining:[],conflicts,data:db,raw,impact:null};
    const d=L.copy(db),m=L.replay(db);
    // A phone-only correction is not a new transaction or permission to overwrite a remote row.
    for(const {kind,id} of db.localCorrections||[]){
@@ -665,7 +686,7 @@ const Reconcile=(()=>{
    }
    if(tr>1205||or>250||ops.length>80)conflicts.push('超出表格容量或单次 80 项限制，请先核对原表');
    const remaining=fx&&!conflicts.length?verifyFriends(d,fx.refs,ops,conflicts,review.apart,cloud):[];
-   return {friendChoices,ops,up,down,skips,remaining,conflicts:[...new Set(conflicts)],data:d,raw,impact:conflicts.length?null:impact(raw,ops)};
+   return {fieldChoices,friendChoices,ops,up,down,skips,remaining,conflicts:[...new Set(conflicts)],data:d,raw,impact:conflicts.length?null:impact(raw,ops)};
  }
  function finish(p,raw){
    ok(!p.conflicts.length,'存在冲突，不能写入');

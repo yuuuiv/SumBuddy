@@ -9,6 +9,7 @@ const Reconcile=(()=>{
  const same=(a,b,keys)=>keys.every(k=>(a[k]??'')===(b[k]??''));
  const simple=t=>['支出','收入','退款','利息','手续费'].includes(t.type)&&!t.target&&!t.split;
  const categoryColumn=raw=>['期初分类','分类','账单分类'].includes(raw[0][0][21]);
+ const onlyCategory=keys=>keys.length===1&&keys[0]==='category';
  const editable={date:'日期',account:'付款账户',amount:'原币金额',type:'类型',memo:'备注',category:'分类'};
  const eqT=(a,b)=>same(a,b,['date','account','amount','type','memo','target','split','ccy','category'])&&
    (a.ccy==='CNY'||!a.bookFx||!b.bookFx||L.round(a.bookFx,1e9)===L.round(b.bookFx,1e9));
@@ -432,11 +433,12 @@ const Reconcile=(()=>{
      const keys=Object.keys(editable).filter(k=>old[k]!==next[k]);
      const where='收支流水第 '+next.row+' 行 · '+next.date+' · '+(next.memo||id);
      const opening=db.sheet14.raw[0][old.row-5][7]==='期初已计';
+     const categoryOnly=onlyCategory(keys)&&categoryColumn(raw)&&old.bookFx===next.bookFx;
      ok(raw[0][next.row-5][7]===(opening?'期初已计':'已入账')&&
        (!opening||keys.every(k=>k==='memo'||k==='category'))&&
        (opening||serial(next.date)>=46381)&&next.date<=L.day()&&
-       old.ccy===next.ccy&&cloud.A.get(next.account)===next.ccy&&
-       (next.ccy==='CNY'||old.bookFx&&next.bookFx&&L.round(old.bookFx,1e9)===L.round(next.bookFx,1e9))&&
+       old.ccy===next.ccy&&(categoryOnly||cloud.A.get(next.account)===next.ccy&&
+       (next.ccy==='CNY'||old.bookFx&&next.bookFx&&L.round(old.bookFx,1e9)===L.round(next.bookFx,1e9)))&&
        categoryColumn(raw)===categoryColumn(db.sheet14.raw)&&
        typeof next.category==='string'&&next.category.length<=40&&typeof next.memo==='string'&&next.memo.length<=200,
        where+' · 请核对期初、日期、分类、账户或入账汇率');
@@ -465,7 +467,11 @@ const Reconcile=(()=>{
    // Never apply a partial combination of unresolved account, type and amount choices.
    if(choices.some(x=>!x.selected))return db;
    for(const {id,next,where,r,local,change,diff,matched} of changes){
-     if(diff.length){
+     if(onlyCategory(Object.keys(change))&&db.history.some(x=>x.id===r.id)){
+       // Historical categories are overlays. Never rebuild an archived payment to relabel it.
+       db.categoryEdits=[...(db.categoryEdits||[]).filter(x=>x.id!==r.id),{id:r.id,category:change.category}];
+       m=L.replay(db);
+     }else if(diff.length){
        const input={...C.makeDraft(db,m,r.id).input,...change};
        const result=C.saveRow(db,m,r.id,input);
        const actual={...txRow(result.changed),category:result.changed.category||''};
@@ -507,6 +513,17 @@ const Reconcile=(()=>{
      const account=db.accounts.find(a=>a.n===local.account);
      if(!marked.has(r.id)&&fields.some(k=>k!=='category')){
        skips.push(label+' · 缺少更正记录，请重新核对后编辑');continue;
+     }
+     // Copy every non-category field from the verified sheet row. A virtual
+     // payment account or missing phone FX rate must not cause a rebooking.
+     if(onlyCategory(fields)&&categoryColumn(db.sheet14.raw)&&categoryColumn(raw)&&
+        same(local,current,['date','account','amount','type','ccy','target','split'])&&
+        eqT(old,current)&&raw[0][current.row-5][7]===db.sheet14.raw[0][old.row-5][7]&&
+        typeof local.category==='string'&&local.category.length<=40){
+       ops.push({kind:'txEdit',id:current.id,row:current.row,prior:current,next:{...current,category:local.category}});
+       up.push('更新收支流水第 '+current.row+' 行 · '+label+' · 分类：'+(current.category||'空')+' → '+(local.category||'空'));
+       edited.add(r.id);
+       continue;
      }
      if(!eqT({...old,...Object.fromEntries(fields.map(k=>[k,local[k]]))},local)||
         (opening&&fields.some(k=>!['memo','category'].includes(k)))||

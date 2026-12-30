@@ -4,6 +4,11 @@ Sum 是合计，Buddy 是搭子。SumBuddy 是一个 Android 记账工具，可�
 
 [下载最新版 SumBuddy.apk](https://github.com/yuuuiv/SumBuddy/releases/latest/download/SumBuddy.apk) · [版本记录](https://github.com/yuuuiv/SumBuddy/releases)
 
+## 1.12.9 更新
+
+- 已匹配的普通收支只改分类时，仅更新收支流水 V 列。组合支付、应收抵扣和手机缺少历史汇率的外币流水也能同步分类。
+- 表格改分类可同步回手机。双方修改同一分类时仍需选择保留哪一边，分类变动不重算历史余额。
+
 ## 1.12.8 更新
 
 - 修复编辑已有纯文字备注时，单元格附带的独立批注会阻止整批同步的问题。仅更新文字并保留批注，公式、智能芯片、受保护区域和已变化的原值仍会拦截。

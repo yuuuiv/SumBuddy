@@ -7,6 +7,39 @@ const accounts=[[cny,'CNY',9000],[jpy,'JPY',0],[usd,'USD',0]];
 const raw=[[head],[Object.assign([],{6:'实收金额',13:'订单编号'})],[[.006,.016]],accounts];
 const blank={v:1,asof:date,fxDate:date,rates:{CNY:1,JPY:.05,USD:7},accounts:accounts.map(([n,ccy,b])=>({n,ccy,b})),cash:9000,orders:[],friends:[],history:[],batches:[],sheet14:R.bind(L.copy(raw))};
 {
+ const base=L.copy(raw);
+ base[0][0][21]='分类';
+ const history=[['组合支付','CNY',1],['应收抵扣','JPY',.04],[usd,'USD',7]].map(([account,ccy,fx],i)=>{
+   const id=i?'M-'+i:'L-1';
+   const row=[serial,account,10,'支出','','历史','',''+(i?'已入账':'期初已计'),-10,0,ccy,fx,'',0,'',id];
+   row[21]='旧分类';base[0].push(row);
+   return {id,date,account,ccy,amount:10,type:'支出',memo:'历史',category:'旧分类',net:-10*fx};
+ });
+ const db={...blank,history,sheet14:R.bind(base),categoryEdits:history.map(r=>({id:r.id,category:'日用'}))};
+ const p=R.plan(db,base);
+ assert.equal(p.ops.length,3);
+ assert.equal(p.impact.net,0);
+ assert.deepEqual(p.impact.balances,[]);
+ for(const op of p.ops)assert.deepEqual(op.next,{...op.prior,category:'日用'});
+ assert.throws(()=>R.finish(p,base));
+ const after=L.copy(base);
+ for(const row of after[0].slice(1))row[21]='日用';
+ const done=R.finish(p,after);
+ assert.equal(R.plan(done,after).ops.length,0);
+ const other=L.copy(base);
+ other[0][1][21]='交通';
+ const choice=R.plan(db,other).fieldChoices[0];
+ assert.equal(choice.field,'category');
+ const decide=side=>R.plan(db,other,{fieldDecisions:new Map([[choice.id,side]])});
+ assert.equal(decide('phone').ops.length,3);
+ const sheet=decide('sheet');
+ assert.equal(sheet.ops.length,2);
+ assert.equal(L.replay(sheet.data).history[0].category,'交通');
+ assert.equal(db.history[0].category,'旧分类');
+ assert.equal(L.replay(db).history[0].category,'日用');
+ assert.equal(L.replay(R.finish(R.plan(done,other),other)).history[0].category,'交通');
+}
+{
  const id='ZY-sample',base=L.copy(raw);
  base[0].push([serial,cny,10,'支出','','旧备注','','已入账',-10,0,'CNY',1,'',0,'',id]);
  const db={...blank,sheet14:R.bind(base),localCorrections:[{kind:'row',id}],

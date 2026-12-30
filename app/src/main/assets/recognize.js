@@ -103,7 +103,7 @@ function parse(text,m,fromImage=false){
    const ids=plain.match(/\d{6,19}/g)||[];
    const byId=m.orders.filter(o=>ids.some(p=>o.id.endsWith(p)));
    const opts=byId.length?byId:m.orders.filter(o=>plain.includes(o.title)||o.net===+value||o.gross===+value);
-   if(opts.length===1){const o=opts[0];order=o.id;acc=/微信/.test(s)?'微信零钱':o.account;value=/(实收|实际到账)/.test(s)&&+value>0&&!ids.includes(value)?value:o.net;memo=o.title}
+   if(opts.length===1){const o=opts[0];order=o.id;acc=/微信/.test(s)?'微信零钱':o.account;value=/(实收|实际到账)/.test(s)&&+value>0&&!ids.includes(value)?value:o.tier==='无忧卖'?'':o.net;memo=o.title}
    else {value='';warnings.push('请核对订单，净额会随选择填入')}
  }else if(type.startsWith('往来')){
    const fs=m.friends.filter(x=>s.includes(x.person)&&(x.remain>0)===(type==='往来收款'));

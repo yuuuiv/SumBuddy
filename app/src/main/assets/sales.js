@@ -7,6 +7,7 @@ const Sales=(()=>{
       id:Corrections.orderId(x),title:Corrections.order(db,Corrections.orderId(x))?.title||(x.memo||'').replace(/^闲鱼 · \d+ · /,''),status:'已到账',net:x.amount,date:x.date,account:x.account
    }));
  }
+ const tierFor=s=>/无忧卖/.test(s)?'无忧卖':/普通(?:订单|卖家|费率)/.test(s)?'普通':B.defaultSaleTier;
  const find=id=>m.orders.find(o=>o.id===id);
  function rows(){
    const all=filter==='已到账'?history().reverse():m.orders.slice().reverse().filter(o=>filter==='全部'||filter===o.status);
@@ -14,12 +15,12 @@ const Sales=(()=>{
    return hits.map(o=>{
      const settled=o.status==='已到账';
      const actions=settled?'':`<div class="xyTools">${btn('xyCopy','再记同款','link',o.id)}${o.status==='待发货'?btn('xyShip','标为已发货','soft',o.id):!o.shipped?btn('xyShip','补发货时间','soft',o.id):''}${btn('xyPay','确认到账','primary',o.id)}</div>`;
-     return `<div class="card xyRow"><div class="spread"><small>${esc(o.status)} · ${esc(o.id)}</small><strong class="num">${money(o.net)}</strong></div>${btn('xyFocus','<strong class="wrap">'+esc(o.title)+'</strong>'+ic('next'),'xyDetail',o.id)}<small>${settled?esc(o.date)+' · '+esc(o.account):esc(o.qty||1)+' 件 · 成交 '+money(o.gross)+' · 手续费 '+money(o.fee)}</small>${actions}</div>`;
+     return `<div class="card xyRow"><div class="spread"><small>${esc(o.status)} · ${esc(o.id)}</small><strong class="num">${!settled&&o.tier==='无忧卖'?'≤ ':''}${money(o.net)}</strong></div>${btn('xyFocus','<strong class="wrap">'+esc(o.title)+'</strong>'+ic('next'),'xyDetail',o.id)}<small>${settled?esc(o.date)+' · '+esc(o.account):esc(o.qty||1)+' 件 · 成交 '+money(o.gross)+' · '+esc(o.tier)+(o.tier==='无忧卖'?' ≥ ':' ')+money(o.fee)}</small>${actions}</div>`;
    }).join('')||empty('没有匹配的订单');
  }
  function panel(){
     const t=L.totals(m);
-    return `<div class="card salesSummary"><small>闲鱼待收净额</small><div class="total">${money(t.orders)}</div>
+    return `<div class="card salesSummary"><small>闲鱼待收净额${m.orders.some(o=>o.tier==='无忧卖')?' · 无忧卖按最低 2% 预估':''}</small><div class="total">${money(t.orders)}</div>
       ${Dashboard.projection(t)}
       <div class="two">${btn('local-order',ic('plus')+'登记订单','primary')}${btn('xyPic',ic('img')+'读订单截图','soft')}</div></div>
       <div class="xyTabs">${['全部','待发货','已发货','已到账'].map(s=>btn('xyFilter',s=== '全部'?'全部待收':s,s===filter?'soft':'link',s)).join('')}</div>
@@ -114,7 +115,7 @@ const Sales=(()=>{
    const header=compact.slice(0,180);
    const shipped=timeAfter(after,'发货时间'),when=timeAfter(after,'下单时间');
    const status=shipped||/已发货|待买家确认收货|发货凭证|后将自动确认收货/.test(header)?'已发货':'待发货';
-   return {id,title,qty,status,when,shipped,amount,unit,reminder:notes.join('。')};
+   return {id,title,qty,status,when,shipped,amount,unit,tier:tierFor(compact),reminder:notes.join('。')};
  }
  // Only the product block can supply unit price and quantity. Keep masked
  // wallet numbers and payment references out of the money and order fields.
@@ -159,7 +160,7 @@ const Sales=(()=>{
        // Pale quantity labels can disappear. Only infer multiple pieces if
        // a unique whole count reproduces the shown net down to the cent.
        const matches=new Set();
-       for(const tier of ['普通','无忧卖']){
+       for(const tier of B.saleTiers){
          const n=Math.round(net/(unit*(1-B.saleRate(tier))));
          if(n>=1&&n<=9999&&B.saleAmounts(Math.round(unit*100)*n/100,tier).net===net)matches.add(n);
        }
@@ -172,10 +173,14 @@ const Sales=(()=>{
    const wechat=channel==='微信'||/微[信倍]交易(?:单)?[号码]|微信支付(?:订单|交易)号/.test(channels)||/收款(?:账户|方式|渠道)[:：]?微信|到账至微信|已存入微信/.test(compact);
    const ali=channel==='支付宝'||/支付宝交易(?:单)?[号码]/.test(channels);
    const method=wechat&&ali?'':wechat?'微信零钱':'支付宝余额';
-   const tier=(gross&&net&&B.saleAmounts(gross,'无忧卖').net===net&&B.saleAmounts(gross,'普通').net!==net)||/无忧卖/.test(header)?'无忧卖':'普通';
-   const received=hasNet?(gross&&net>gross?'':net):gross?B.saleAmounts(gross,tier).net:'';
+   const tier=tierFor(header);
+   // A seller view can show only the base fee, even after a second service
+   // charge has posted. A labelled actual receipt always takes precedence.
+   const baseOnly=!actual&&gross&&net&&net===B.saleAmounts(gross,'普通').net;
+   const useRate=!actual&&(!hasNet||baseOnly||tier==='无忧卖');
+   const received=useRate?(gross&&tier!=='无忧卖'?B.saleAmounts(gross,tier).net:''):(gross&&net>gross?'':net);
    return {id:result.id,title:result.title,unit,qty,when:result.when,shipped:result.shipped,
-     amount:gross,received,reminder,receivedSource:!hasNet?'fee':!received?'missing':actual?'actual':'estimate',
+     amount:gross,received,reminder,baseEstimate:baseOnly?net:null,receivedSource:useRate?'fee':!received?'missing':actual?'actual':'estimate',
      completed,paidOn:completed.slice(0,10),method,
      channelHint:wechat&&ali?'渠道不一致，请选择':channel?'已到达'+channel:wechat?'微信交易号':ali?'支付宝交易号':'默认支付宝',tier,status:'已到账'};
  }
@@ -204,7 +209,7 @@ const Sales=(()=>{
          .find(x=>/[\u4e00-\u9fa5]{3}/.test(x)&&!/(下单|操作|备注|买家|收货|联系|包邮|详情|订单|数量|退款|[|｜])/.test(x)&&x.length<=60);
      const title=name||'';
      const valid=prices.length===2&&Math.round(100*prices[0]*qty)===Math.round(100*prices[1]);
-     return {id:match[1],title,qty,status,when:tm?tm[0].replace(/\s+/,'T'):'',amount:valid?prices[1]:'',unit:valid?prices[0]:''};
+     return {id:match[1],title,qty,status,tier:tierFor(part),when:tm?tm[0].replace(/\s+/,'T'):'',amount:valid?prices[1]:'',unit:valid?prices[0]:''};
    });
  }
  function matchState(o){
@@ -246,7 +251,7 @@ const Sales=(()=>{
      case 'xyPic':App.pick();break;
      case 'xyCopy':{
        const o=find(id);
-       LocalUI.actLocal('local-order',{title:o.title,tier:o.tier,unit:o.unit||L.round(o.gross/(o.qty||1)),qty:1,account:o.account,amount:o.unit||L.round(o.gross/(o.qty||1))});break;
+       LocalUI.actLocal('local-order',{title:o.title,unit:o.unit||L.round(o.gross/(o.qty||1)),qty:1,account:o.account,amount:o.unit||L.round(o.gross/(o.qty||1))});break;
      }
      case 'xyChoose':{
        const o=candidates[+id];
@@ -274,7 +279,7 @@ const Sales=(()=>{
      }
      case 'xyPay':{
        const o=find(id);if(!o)throw Error('订单状态已变动');
-       start([{type:'闲鱼到账',account:o.account,amount:o.net,order:o.id,memo:o.title,notice:'仅在钱款实际到账后确认。到账金额或账户有变化时请改为实收。'}]);break;
+       start([{type:'闲鱼到账',account:o.account,amount:o.tier==='无忧卖'?'':o.net,order:o.id,memo:o.title,notice:'仅在钱款实际到账后确认。到账金额或账户有变化时请改为实收。'}]);break;
      }
      default:return false;
    }

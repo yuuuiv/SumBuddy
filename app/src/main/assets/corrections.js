@@ -25,8 +25,8 @@ const Corrections=(()=>{
    if(local)return local;
    const row=d.sheet14?.raw?.[1]?.find(x=>x[13]===id);
    if(!row||row[0]!=='已到账')return null;
-   const gross=row[8],fee=L.round(gross*(row[9]==='无忧卖'?.016:.006));
-   return {id,title:row[3],tier:row[9],account:row[2],qty:row[7],unit:row[14],ordered:row[12],gross,fee,net:L.round(gross-fee),status:'已发货'};
+   const gross=row[8],{fee,net}=B.sheetSaleAmounts(row);
+   return {id,title:row[3],tier:row[9],account:row[2],qty:row[7],unit:row[14],ordered:row[12],gross,fee,net,status:'已发货'};
  }
  function initialFx(r){
    if(!r.ccy||r.ccy==='CNY'||!r.bookFx)return {};

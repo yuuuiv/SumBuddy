@@ -51,8 +51,8 @@ const RecordUI=(()=>{
    const when=o.ordered?new Date(Math.round((o.ordered-25569)*86400)*1000).toISOString().slice(0,16).replace('T',' '):'';
    return `<section class="card orderInfo"><div class="spread"><strong class="wrap">${esc(o.title)}</strong><span class="pill">${paid?'已到账':esc(o.status)}</span></div>
      ${slot('订单号',esc(o.id))}${slot('买家实付 · '+esc(o.qty||1)+' 件',num(o.gross))}
-     ${slot(esc(o.tier||'平台')+'手续费',num(o.fee))}${slot('预计到手',num(o.net))}
-     ${paid&&o.net!==paid.amount?slot('实际到账',num(paid.amount)):''}
+     ${paid?slot(esc(o.tier||'平台')+' · 实付减实收',num(L.round(o.gross-paid.amount)))+slot('实际到账',num(paid.amount)):
+       slot(esc(o.tier||'平台')+(o.tier==='无忧卖'?'手续费 ≥':'手续费'),num(o.fee))+slot(o.tier==='无忧卖'?'预计到手 ≤':'预计到手',num(o.net))}
      ${!paid?slot('收款账户',esc(o.account)):''}
      ${when?slot('下单',esc(when)):''}${o.shipped?slot('发货',esc(o.shipped.replace('T',' '))):''}
      ${!paid?btn('xyPay','确认到账','primary full mt',o.id):''}</section>`;

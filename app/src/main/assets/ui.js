@@ -324,7 +324,7 @@ function edit(){
  ${fixed?note('这条旧记录缺少完整的账户分录，可修改日期、分类和备注。')+slot('原金额',num(r.amount,r.ccy)):''}
  ${xy&&linked?slot('订单编号',esc(r.order)):xy&&(m.orders.length||draft.length>1)?picker('闲鱼订单','order',m.orders.map(o=>[o.id,o.id+' · '+o.title+' · '+money(o.net)]),r.order):''}
  ${xy&&!linked&&!r.order&&draft.length===1?btn('xyNewPaid',ic('plus')+'补登记已到账订单','soft full mt'):''}
- ${o?note(esc(o.tier)+' · 实付 '+money(o.gross)+' − 手续费 '+money(o.fee)+' = 预计 '+money(o.net)+'。填实收额，不再扣费。'):''}
+ ${o?note(o.tier==='无忧卖'?'无忧卖费率至少 2%，请按收款明细填写实收，入账时不再扣费。':esc(o.tier)+' · 实付 '+money(o.gross)+' − 手续费 '+money(o.fee)+' = 预计 '+money(o.net)+'。填实收额，不再扣费。'):''}
  ${fr&&linked&&!change.canRetarget?slot('结算项目',esc(claim?claim.person+' · '+claim.title:r.target)):fr?picker('结算项目','target',projects.filter(f=>(f.remain>0)===(r.type==='往来收款')).map(f=>[f.id,f.person+' · '+f.title+' · '+money(L.payable(f,f.ccy),f.ccy)]),r.target):''}
  ${fixed?'':`${accrual?field('往来对象','person',r.person,'text','maxlength="40" placeholder="对方昵称或机构"'):''}
  <div class="${xy?'':'two'}">${xy?'':picker(fr?'结算币种':moving?'转出币种':'币种','ccy',choices,unit,accrual||fr?'请选择':'跟随账户')}
@@ -632,7 +632,7 @@ function act(a,d,button=null){
    if(page!=='friends'&&a==='sales')Sales.restoreLocation({filter:'全部',query:''});
    return goto('friends',true,false,page!=='friends');
  case 'order':{
-   const o=m.orders[+d];return start([{type:'闲鱼到账',account:o.account,amount:o.net,order:o.id,memo:o.title}]);
+   const o=m.orders[+d];return start([{type:'闲鱼到账',account:o.account,amount:o.tier==='无忧卖'?'':o.net,order:o.id,memo:o.title}]);
  }
  case 'clear':return App.clearCache();
  case 'saveChanges':return App.exportChanges(JSON.stringify(L.handoff(db),null,2),L.day());
@@ -691,7 +691,7 @@ document.addEventListener('change',e=>{
  if(k==='type'&&['转账','还款'].includes(r.type))FxUI.reset(r);
  if(k==='type'&&(r.type==='闲鱼到账'||r.type.startsWith('往来'))){r.ccy='CNY';r.account='';FxUI.reset(r)}
  if(k==='type'){if(!['收入','支出'].includes(r.type))delete r.basis;r.target='';r.order='';r.split='';if(r.type==='闲鱼到账')r.account=LocalBook.wallets(m).includes('支付宝余额')?'支付宝余额':LocalBook.wallets(m)[0]||''}
- if(k==='order'){const o=m.orders.find(x=>x.id===r.order);if(o){r.amount=o.net;r.memo=o.title;r.account=o.account}}
+ if(k==='order'){const o=m.orders.find(x=>x.id===r.order);if(o){r.amount=o.tier==='无忧卖'?'':o.net;r.memo=o.title;r.account=o.account}}
  if(k==='target'&&r.type.startsWith('往来')){
    const f=(RecordUI.edit()?.available||m.friends).find(x=>x.id===r.target);
    if(f){

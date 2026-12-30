@@ -109,8 +109,14 @@ public final class SheetRequestsTest {
         o.put("received",20);refused(ops,fixture(false,false,false,false));o.put("received",19.88);
         o.put("kind","new").put("title","服务").put("gross",20).put("qty",1).put("tier","普通").put("unit",20).put("ordered",46383);
         writes=SheetRequests.prepare(q->fixture(false,false,false,true),ops);
-        if(writes.length()!=14||!writes.toString().contains("PASTE_FORMULA")||!writes.toString().contains("\"stringValue\":\""+id+"\""))throw new AssertionError(writes.length());
+        if(writes.length()!=15||!writes.toString().contains("鱼小铺")||!writes.toString().contains("2%")||!writes.toString().contains("PASTE_FORMULA")||!writes.toString().contains("\"stringValue\":\""+id+"\""))throw new AssertionError(writes.length());
         refused(ops,fixture(false,false,false,false));
+        o.put("tier","鱼小铺");
+        SheetRequests.prepare(q->fixture(false,false,false,true),ops);
+        o.put("tier","无忧卖");
+        SheetRequests.prepare(q->fixture(false,false,false,true),ops);
+        o.put("tier","unknown");
+        refused(ops,fixture(false,false,false,true));
         System.out.println("PASS: native Sheets request builder, order/receipt pairing, exact IDs, text values, template, occupied, formula, notes and protected range guards");
     }
 }

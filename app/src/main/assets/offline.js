@@ -33,11 +33,11 @@ const LocalUI=(()=>{
      }
      case 'receipt':{
        const choices=B.wallets(db),account=id.method??id.account??(choices.includes('支付宝余额')?'支付宝余额':choices[0]);
-       form={tier:'普通',qty:1,...id,status:'已到账',account:choices.includes(account)?account:''};
+       form={tier:B.defaultSaleTier,qty:1,...id,status:'已到账',account:choices.includes(account)?account:''};
        prepareReceipt();
        break;
      }
-     case 'order':form={tier:'普通',account:B.wallets(db).includes('支付宝余额')?'支付宝余额':B.wallets(db)[0],status:'已发货',qty:1,...(id&&typeof id==='object'?id:{})};break;
+     case 'order':form={tier:B.defaultSaleTier,account:B.wallets(db).includes('支付宝余额')?'支付宝余额':B.wallets(db)[0],status:'已发货',qty:1,...(id&&typeof id==='object'?id:{})};break;
    }
    goto('localForm');
  }
@@ -92,8 +92,8 @@ const LocalUI=(()=>{
     ${FxUI.panel(form,form.ccy)}</div>`+
     note(correction?'填写结算前的原始金额。已登记的收付款会从中扣除。':'只登记已有债权或欠款，暂不动账户余额。已用 AA、垫付或分摊记录的项目无需另记。');
  }
- const tiers=[['普通','普通 0.6%'],['无忧卖','无忧卖 1.6%']];
- const feeEstimate=(amount,tier)=>/^\d{1,10}(?:\.\d{1,2})?$/.test(amount)&&+amount>0?
+ const tiers=[['鱼小铺','鱼小铺 1.6%'],['普通','普通 0.6%'],['无忧卖','无忧卖 ≥2%']];
+ const feeEstimate=(amount,tier)=>tier!=='无忧卖'&&/^\d{1,10}(?:\.\d{1,2})?$/.test(amount)&&+amount>0?
    B.saleAmounts(+amount,tier).net.toFixed(2):'';
  function prepareReceipt(){
    const prior=m.orders.find(o=>o.id===form.id);
@@ -109,9 +109,14 @@ const LocalUI=(()=>{
      form.shipped=old.shipped||form.shipped;form.when=old.when||form.when;
      if(!form.channelHint||form.channelHint==='默认支付宝')form.account=old.account;
    }
+   if(form.tier==='无忧卖'&&form.receivedSource==='estimate')form.receivedSource='fee';
    if(form.receivedSource==='fee')form.received=feeEstimate(form.amount,form.tier);
  }
  function receiptHint(){
+   if(form.receivedSource==='fee'){
+     if(form.tier==='无忧卖')return '无忧卖费率至少 2%，请按收款明细填写实收。';
+     if(form.baseEstimate&&form.tier==='鱼小铺')return '截图预估 '+form.baseEstimate.toFixed(2)+' 元只含 0.6%，已按鱼小铺 1.6% 估算，请核对实收。';
+   }
    return ({fee:'按成交总额和费率估算，请核对实收。',estimate:'已按「预估到手」预填，请核对实收。',actual:'已读到实收金额。',missing:'未读清到手金额，请按收款记录填写。'})[form.receivedSource]||'';
  }
  function order(){
@@ -120,7 +125,7 @@ const LocalUI=(()=>{
    const settled=correction&&!m.orders.some(o=>o.id===correction);
    const paid=kind==='receipt',known=paid&&form.matched&&form.matched===form.id;
    const status=settled?slot('订单状态','已到账'):select('订单状态','status',['待发货','已发货','已到账']);
-   const fee=known?slot('手续费',esc(form.tier)):select('手续费','tier',tiers);
+   const fee=known?slot('手续费',esc(tiers.find(t=>t[0]===form.tier)?.[1]||form.tier)):select('手续费','tier',tiers);
    const details=(paid&&correction?slot('闲鱼订单号',esc(correction)):orderInput())+
      (known?slot('匹配待收订单',esc(form.title)):textBox('商品名称','title','填一个方便核对的简称',60))+
      '<div class="two">'+amountBox('商品单价','unit')+input('数量','qty','inputmode="numeric" maxlength="4"')+'</div>';
@@ -140,7 +145,10 @@ const LocalUI=(()=>{
    if(kind!=='receipt')return;
    if(el.id==='ob-received'){
      form.receivedSource='manual';$('#receivedHint').textContent='';
-   }else if(form.receivedSource==='fee'&&['ob-amount','ob-unit','ob-qty','ob-tier'].includes(el.id)){
+   }else if((el.id==='ob-tier'&&form.receivedSource==='estimate')||
+       (form.receivedSource==='fee'&&['ob-amount','ob-unit','ob-qty','ob-tier'].includes(el.id))){
+     form.receivedSource='fee';
+     $('#receivedHint').textContent=receiptHint();
      $('#ob-received').value=feeEstimate($('#ob-amount').value,form.tier);
    }
  }
@@ -218,13 +226,13 @@ const LocalUI=(()=>{
      const current=m.accounts.find(x=>x.n===form.account).b;
      const prev=m.orders.some(x=>x.id===o.id);
      extra=slot(esc(o.title),prev?'待收 → 已到账':'补记订单并到账')+slot('订单号',esc(o.id))+
-       slot('买家实付',num(o.gross))+slot('预计手续费',num(o.fee))+slot('实际到账',num(+form.received))+
+       slot('买家实付',num(o.gross))+slot(esc(o.tier)+' · 实付减实收',num(L.round(o.gross-form.received)))+slot('实际到账',num(+form.received))+
        slot('到账日期',esc(form.paidOn))+slot(esc(form.account),money(current)+' → '+money(L.round(current+(+form.received))))+
        (result.warnings.length?note(result.warnings.map(esc).join('<br>'),true):'');
    }else if(kind==='order'){
      proposed=B.addOrder(db,form);
      const o=proposed.orders[proposed.orders.length-1];
-     extra=slot(esc(o.title),esc(o.status))+slot('订单号',o.id)+(o.shipped?slot('发货时间',esc(o.shipped.replace('T',' '))):'')+slot('数量与单价',o.qty+' × '+money(o.unit))+slot('买家实付',num(o.gross))+slot(esc(o.tier)+'手续费',num(o.fee))+slot('预计到账 · '+esc(o.account),num(o.net));
+     extra=slot(esc(o.title),esc(o.status))+slot('订单号',o.id)+(o.shipped?slot('发货时间',esc(o.shipped.replace('T',' '))):'')+slot('数量与单价',o.qty+' × '+money(o.unit))+slot('买家实付',num(o.gross))+slot(esc(o.tier)+(o.tier==='无忧卖'?'手续费 ≥':'手续费'),num(o.fee))+slot((o.tier==='无忧卖'?'预计到账 ≤ · ':'预计到账 · ')+esc(o.account),num(o.net));
    }
    if(proposed)goto('localReview');
  }

@@ -74,6 +74,46 @@ def run(browser, assets, width, tone):
     tap('sheetConfirm')
     assert js("window.sent.length===1 && m.history.length===1 && m.history[0].category==='日用' && m.accounts[0].b===100 && m.accounts[1].b===68")
     print('PASS: amount from phone, category and account from sheet, undo and cancel',width)
+    js("""()=>{
+      const a='钱包',b='储蓄卡',date=L.day(),s=Reconcile.serial(date),key='1'.repeat(19);
+      const head=x=>Object.assign([],x);
+      window.cloud=[[head({7:'状态',15:'交易编号',21:'分类'}),
+        head({0:s,1:a,2:49.2,3:'收入',5:'样品',7:'已入账',8:49.2,10:'CNY',15:'XY-'+key})],
+        [head({6:'实收金额',10:'预估费率',13:'订单编号'}),
+          ['已到账','',a,'样品','已入账',s,49.2,1,50,'鱼小铺',.016,'','',key,50]],
+        [[.006,.016]],[[a,'CNY',49.2,'正常'],[b,'CNY',0,'正常']]];
+      let d=LocalBook.create([{name:a,b:49.2},{name:b,b:0}]);
+      d.sheet14=Reconcile.bind(cloud);d.autoPrices=false;
+      d.history=[{date,account:a,id:'XY-'+key,type:'闲鱼到账',order:key,ccy:'CNY',amount:49.2,net:49.2,memo:'样品'}];
+      d=LocalBook.saleReceipt(d,{account:a,id:'2'.repeat(19),qty:1,amount:50,paidOn:date,
+        title:'第二件样品',received:49.7,tier:'普通'},'second').data;
+      delete d.orders[0].feeVersion;
+      d.batches.push(L.preview(d,[{date,account:a,type:'转账',amount:98.4,target:b}],'deposit').batch);
+      db=d;m=L.replay(db);goto('home');
+      window.saved=null;window.sent=null;
+      SheetPort.confirm=ref=>{
+        const [o,t,v]=window.stage;
+        if(ref!=='ticket'||o.received!==49.2||t.amount!==49.2||o.tier!=='鱼小铺'||v.amount!==98.4)throw Error('amounts');
+        cloud[1].push(['已到账','',a,o.title,'已入账',s,o.received,1,50,o.tier,.016,'','',o.id,50]);
+        cloud[0].push(head({0:s,1:a,2:t.amount,3:t.type,5:t.memo,7:'已入账',8:t.amount,10:'CNY',15:t.id,21:t.category}),
+          head({0:s,1:a,2:v.amount,3:v.type,4:b,7:'已入账',8:-v.amount,9:v.amount,10:'CNY',15:v.id}));
+        cloud[3][0][2]=0;cloud[3][1][2]=98.4;
+        window.sent=window.stage;window.stage=null;
+        receive('sheetDone',JSON.stringify(cloud));
+      };
+    }""")
+    tap('sheet')
+    assert '核对本机闲鱼实收' in page.inner_text('#view')
+    assert page.locator('[data-act=fieldSheet]').get_attribute('aria-pressed')=='true'
+    tap('fieldPhone')
+    assert '实收 ¥49.70' in page.inner_text('#view')
+    tap('fieldSheet')
+    assert '实收 ¥49.20' in page.inner_text('#view') and not js('!!window.saved || !!window.sent')
+    tap('sheetConfirm')
+    assert js("saved.orders[0].tier==='鱼小铺' && m.accounts[0].b===0 && m.accounts[1].b===98.4")
+    tap('sheetRead')
+    assert not confirm.count() and '已一致' in page.inner_text('#view')
+    print('PASS: mobile-only receipt, fee selection, combined transfer, confirm and readback',width)
     page.close()
 
 if __name__=='__main__':

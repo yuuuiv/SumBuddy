@@ -107,23 +107,35 @@ const LocalBook=(()=>{
    if(ship)check(!ordered||stamp(ship)>=ordered,'发货时间不能早于下单时间');
    return {...(ordered?{ordered}:{}),...(ship?{shipped:ship}:{})};
  }
- const saleRate=tier=>tier==='无忧卖' ? .016 : .006;
+ const defaultSaleTier='鱼小铺';
+ const saleTiers=['普通',defaultSaleTier,'无忧卖'];
+ function saleRate(tier){
+   check(saleTiers.includes(tier),'请核对闲鱼订单费率');
+   return tier==='普通'?.006:tier==='鱼小铺'?.016:.02;
+ }
  function saleAmounts(gross,tier){
    const fee=L.round(gross*saleRate(tier));
    return {fee,net:L.round(gross-fee)};
  }
+ // Older sheets used the second rate for 无忧卖. Keep that baseline readable
+ // until the revised estimates have actually been reviewed and synced.
+ function sheetSaleAmounts(row){
+   const tier=row[9],legacy=tier==='无忧卖'&&row[10]===.016;
+   return saleAmounts(row[8],legacy?'鱼小铺':tier);
+ }
  function addOrder(db,x){
+   x={tier:defaultSaleTier,...x};
    const d=L.copy(db),id=L.clean(x.id),title=label(x.title,'商品名称',60),gross=L.amount(x.amount);
    check(/^\d{19}$/.test(id),'请填写 19 位闲鱼订单号');
    check(!d.orders.some(o=>o.id===id)&&!L.replay(db).history.some(r=>r.order===id||(r.sheetId||r.id)==='XY-'+id),'该订单已登记或已到账');
    check(wallets(d).includes(x.account),'请先在资产页添加可收款的人民币账户');
-   check(['无忧卖','普通'].includes(x.tier)&&['待发货','已发货'].includes(x.status),'请核对订单状态和费率');
+   check(saleTiers.includes(x.tier)&&['待发货','已发货'].includes(x.status),'请核对订单状态和费率');
    const {fee,net}=saleAmounts(gross,x.tier);
    const qty=Number(x.qty||1);
    check(Number.isInteger(qty)&&qty>=1&&qty<=9999,'请核对件数');
    const unit=x.unit?L.amount(x.unit):L.round(gross/qty);
    const times=shipping(null,{when:x.when,shipped:x.status==='已发货'?x.shipped:''});
-   d.orders.push({id,title,gross,fee,net,tier:x.tier,status:x.status,account:x.account,qty,unit,local14:true,...times});
+   d.orders.push({id,title,gross,fee,net,tier:x.tier,status:x.status,account:x.account,qty,unit,local14:true,feeVersion:2,...times});
    return L.validate(d);
  }
  function saleReceipt(db,x,uid){
@@ -152,6 +164,6 @@ const LocalBook=(()=>{
    d.batches.push(review.batch);
    return {data:L.validate(d),order,warnings:review.warnings};
  }
- return {saleRate,saleAmounts,saleReceipt,create,addAccount,addPosition,updateRate,addFriend,addOrder,shipping,lastRateDate,activeCurrencies,currencies,wallets};
+ return {defaultSaleTier,saleTiers,saleRate,saleAmounts,sheetSaleAmounts,saleReceipt,create,addAccount,addPosition,updateRate,addFriend,addOrder,shipping,lastRateDate,activeCurrencies,currencies,wallets};
 })();
 if(typeof module!=='undefined')module.exports=LocalBook;

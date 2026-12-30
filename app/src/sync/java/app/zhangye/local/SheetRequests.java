@@ -473,7 +473,9 @@ final class SheetRequests {
                         check(row>5&&op.getInt("qty")>0&&op.getDouble("gross")>0);
                         copy(requests,s,row,1,16,"PASTE_FORMAT");
                         copy(requests,s,row,1,16,"PASTE_DATA_VALIDATION");
-                        copy(requests,s,row,2,2,"PASTE_FORMULA");copy(requests,s,row,5,5,"PASTE_FORMULA");copy(requests,s,row,11,12,"PASTE_FORMULA");
+                        copy(requests,s,row,2,2,"PASTE_FORMULA");copy(requests,s,row,5,5,"PASTE_FORMULA");copy(requests,s,row,12,12,"PASTE_FORMULA");
+                        check(Arrays.asList("普通","鱼小铺","无忧卖").contains(op.getString("tier")));
+                        formula(requests,s,row,11,"=IF(ISNUMBER(I"+row+"),SWITCH(J"+row+",\"普通\",$H$2,\"鱼小铺\",$I$2,\"无忧卖\",2%,\"\"),\"\")");
                         put(requests,s,row,3,op.getString("account"),op.getString("title"));
                         put(requests,s,row,8,op.getInt("qty"),op.getDouble("gross"),op.getString("tier"));
                         if(op.has("ordered"))put(requests,s,row,13,op.getDouble("ordered"));

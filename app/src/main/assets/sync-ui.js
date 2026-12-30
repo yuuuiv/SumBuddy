@@ -18,6 +18,15 @@ const SheetUI=(()=>{
  };
  function compareFields(items){
    if(!items.length)return '';
+   const sales=items.filter(x=>x.field==='saleFee');
+   if(sales.length)return title('核对本机闲鱼实收 · '+sales.length)+
+     '<p class="rateTip">这些旧订单还没上传。按完整扣费后的实收选择，确认同步后才会更新。</p>'+
+     sales.map(x=>{
+       const side=(key,act)=>'<button type="button" class="rateSide" data-act="'+act+'" data-id="'+esc(x.id)+'" aria-pressed="'+(x.selected===key)+'">'+
+         '<span class="rateSource">'+(key==='phone'?'保留原记录':'按鱼小铺重算')+'<i>'+ic('check')+'</i></span><strong>'+esc(x[key])+'</strong></button>';
+       return '<section class="card friendCompare"><p class="compareItem">'+esc(x.date)+' · '+esc(x.memo)+'</p><div class="two">'+
+         side('phone','fieldPhone')+side('sheet','fieldSheet')+'</div></section>';
+     }).join('')+compareFields(items.filter(x=>x.field!=='saleFee'));
    const left=items.filter(x=>!x.selected).length;
    return title('流水字段冲突 · '+(left?'待选 '+left:'已选完'))+
      '<p class="rateTip">逐项选择保留哪一边，再点一次可撤销。其他字段按各自的改动合并。</p>'+
@@ -187,7 +196,8 @@ const SheetUI=(()=>{
      const y=anchor()?.getBoundingClientRect().top;
      const prior=new Map(selections);
      for(const x of matches){
-       if(k==='ratesReset'||one&&x.selected===side)selections.delete(x.id);
+       if(field&&x.field==='saleFee')selections.set(x.id,side);
+       else if(k==='ratesReset'||one&&x.selected===side)selections.delete(x.id);
        else selections.set(x.id,side);
      }
      try{prepare(preview.raw)}catch(e){

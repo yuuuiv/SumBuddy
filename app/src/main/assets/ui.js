@@ -452,6 +452,7 @@ function persist(data){
 function clearDraft(){RecordUI.clear();review=null;original='';homeText='';draft=[];keyImport=null;tip=''}
 function back(){
  if(working)return true;
+ if(page==='allocation'&&PerformanceUI.closeFilter())return true;
  Motion.before('back');
  TradeUI.back();WealthUI.back();
  if(RecordUI.back()||SheetUI.back())return true;

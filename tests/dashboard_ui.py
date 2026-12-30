@@ -131,17 +131,27 @@ def run(b,assets,width,tone):
     assert not js('document.getAnimations().length')
     p.emulate_media(reduced_motion='no-preference')
     tap('cashScope','1')
-    assert p.locator('.distribution').count()==2
+    assert p.locator('.distribution').count()==1 and '美元' in p.inner_text('.distribution')
     assert js("document.getAnimations().some(a=>a.effect.target.matches('.assetRing circle'))")
     assert js("document.getAnimations().some(a=>a.effect.target.matches('.segThumb'))")
-    tap('pickCurrency','CNY')
-    assert p.locator('.distribution').count()==1 and 'USD' in p.inner_text('.distribution')
-    assert '¥' not in p.inner_text('.distribution')
-    tap('pickCurrency','USD')
-    assert not p.locator('.distribution').count()
-    tap('allCurrencies')
     p.emulate_media(reduced_motion='reduce')
-    assert '现金及活期' in p.inner_text('#view')
+    assert p.locator('.assetKey').count()==2
+    assert p.locator('.assetKey b small').count()==2
+    tap('allocationFilter')
+    tap('allocationNone')
+    assert p.locator('[data-act=allocationApply]').is_disabled()
+    tap('toggleAllocation','现金及活期')
+    snap('allocation','Filter')
+    tap('allocationApply')
+    assert p.inner_text('.allocationTrigger')=='现金及活期'
+    tap('allocationFilter')
+    tap('allocationReset')
+    js('backAction()')
+    assert p.inner_text('.allocationTrigger')=='现金及活期'
+    tap('allocationFilter')
+    tap('allocationAll')
+    tap('allocationApply')
+    assert p.inner_text('.allocationTrigger')=='全部资产类型'
     snap('allocation')
     js('backAction()')
     expect('valuation')
@@ -231,9 +241,16 @@ def run(b,assets,width,tone):
     check_total()
     tap('allocation')
     expect('allocation')
-    tap('clearCurrencies')
-    tap('pickCurrency','USD')
-    assert p.locator('.distribution').count()==1 and '折合人民币' in p.inner_text('.distribution')
+    tap('allocationFilter')
+    tap('allocationNone')
+    tap('toggleAllocation','USD')
+    tap('allocationApply')
+    assert p.inner_text('.allocationTrigger')=='美元'
+    assert 'A 股' not in p.inner_text('.distribution')
+    tap('cashScope','1')
+    assert p.inner_text('.allocationTrigger')=='全部资产类型'
+    tap('cashScope','0')
+    assert p.inner_text('.allocationTrigger')=='美元'
     js('backAction()')
     expect('assets')
     p.emulate_media(reduced_motion='no-preference')

@@ -51,7 +51,7 @@ const Motion=(()=>{
      const css=getComputedStyle(el);
      arcs.set(el.dataset.id,{strokeDasharray:css.strokeDasharray,strokeDashoffset:css.strokeDashoffset,opacity:css.opacity,strokeWidth:css.strokeWidth});
    }
-   return {from,intent,pressedId:button?.dataset.id,arcs,segment:track(button?.closest('.pseg')?.querySelector('.segThumb')),fieldOffset,tab:track($('.navCursor')),row,basis:track(basis?.querySelector('.basisThumb')),
+   return {from,intent,arcs,segment:track(button?.closest('.pseg')?.querySelector('.segThumb')),fieldOffset,tab:track($('.navCursor')),row,basis:track(basis?.querySelector('.basisThumb')),
      filters:from==='history'&&to===from&&!!$('.conditions')};
  }
  function moveBasis(state){
@@ -108,10 +108,6 @@ const Motion=(()=>{
    if(from===to){
      if(to==='allocation'){
        if(intent==='cashScope')reveal($('.distribution'),12,0);
-       if(intent==='pickCurrency'){
-         const chip=Array.from(view.querySelectorAll('.currencyPick button')).find(el=>el.dataset.id===state.pressedId);
-         play(chip,[{transform:'scale(.92)'},{transform:'scale(1.04)'},{transform:'none'}],260);
-       }
      }else if(to==='valuation'&&/^(perf|moveMonth|pickPeriod|usLive)/.test(intent)){
        reveal($('.pgrid')||$('.perfCal'),0,6);
        reveal($('.perfHero'),0,4);
@@ -163,5 +159,9 @@ const Motion=(()=>{
    lastToast?.cancel();
    lastToast=play(el,[{opacity:0,transform:'translate(-50%,15px) scale(.97)'},{opacity:1,transform:'translate(-50%,0) scale(1)'}],245);
  }
- return {before:(a,button)=>{action=a;pressed=button},capture,show,expandCats,toast};
+ function panel(el,closing=false){
+   const frames=[{transform:'translateY(100%)'},{transform:'translateY(0)'}];
+   return play(el,closing?frames.reverse():frames,closing?180:300);
+ }
+ return {panel,before:(a,button)=>{action=a;pressed=button},capture,show,expandCats,toast};
 })();

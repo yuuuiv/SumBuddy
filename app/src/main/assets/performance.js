@@ -11,7 +11,7 @@ const PerformanceUI=(()=>{
  const monthEnd=d=>iso(+d.slice(0,4),+d.slice(5,7),0);
  const cap=d=>d>L.day()?L.day():d;
  const wide=(name,v)=>'<div class="spread"><span>'+esc(name)+'</span><strong class="num">'+v+'</strong></div>';
- let state,source,prices,today,firstDay,cache=new Map(),native=false,excluded=new Set(),selected='';
+ let state,source,prices,today,firstDay,cache=new Map(),byCurrency=false,selected='';
  const since=d=>d<firstDay?firstDay:d;
  function reset(){state={day:L.day(),start:L.day(),end:L.day(),month:mon(L.day()),preset:0,tab:0,rate:false,scope:0}}
  function prepare(){
@@ -238,7 +238,7 @@ const PerformanceUI=(()=>{
    return '<details class="wallet"><summary>余额宝 · 已含在账户</summary>'+items.map(x=>wide(x.name,money(x.value))+walletRows(x.wallet)).join('')+
      '<small>金额按截图日列示，七日年化不作当日入账依据。</small></details>';
  }
- function holding(x,total,c){
+ function holding(x,total){
    const t=x.t,b=t?.purchase||x.origin;
    let info='';
    if(t)info='<small class="fund">'+esc(t.c)+' · '+Dashboard.units(t,x.ccy)+'</small>';
@@ -258,52 +258,92 @@ const PerformanceUI=(()=>{
        '<small>'+x.term.start+' 至 '+x.term.end+'</small>';
    }
    if(x.wallet?.length)info+=walletRows(x.wallet);
-   return '<article class="assetPart"><div class="posTop"><strong class="wrap">'+esc(x.name)+'</strong><b class="num">'+money(c?x.value:x.cny,c||'CNY')+'</b></div>'+
-     '<div class="spread"><small>'+esc(x.bank||'')+(!c&&x.ccy!=='CNY'?' · '+money(x.value,x.ccy):'')+'</small><small>占比 '+((c?x.value:x.cny)*100/total).toFixed(2)+'%</small></div>'+info+'</article>';
+   return '<article class="assetPart"><div class="posTop"><strong class="wrap">'+esc(x.name)+'</strong><b class="num">'+money(x.cny)+'</b></div>'+
+     '<div class="spread"><small>'+esc(x.bank||'')+(x.ccy!=='CNY'?' · '+money(x.value,x.ccy):'')+'</small><small>占比 '+(x.cny*100/total).toFixed(2)+'%</small></div>'+info+'</article>';
+ }
+ const currencyNames={CNY:'人民币',USD:'美元',JPY:'日元',HKD:'港币',KRW:'韩元'};
+ const currencyColors={CNY:'#d53450',USD:'#4355cc',JPY:'#e69d0a',HKD:'#00876a',KRW:'#af42b6'};
+ const filters=[new Set(),new Set()];
+ const optionName=key=>byCurrency?key:currencyNames[key]||key;
+ function filterSheet(options){
+   const entries=options.map(key=>'<button class="allocationOption" data-act="toggleAllocation" data-id="'+esc(key)+'" aria-pressed="'+!filters[+byCurrency].has(key)+'">'+
+     '<i>'+ic('check')+'</i>'+esc(optionName(key))+(!byCurrency?'<small>'+esc(key)+'</small>':'')+'</button>').join('');
+   return '<dialog id="allocationSheet" aria-labelledby="allocationTitle"><section><div class="spread"><strong id="allocationTitle">选择'+(byCurrency?'资产类型':'币种')+'</strong>'+
+     '<div>'+btn('allocationAll','全选')+btn('allocationNone','清空')+'</div></div><div class="allocationOptions">'+entries+'</div>'+
+     '<div class="allocationFooter">'+btn('allocationReset','重置','soft')+btn('allocationApply','确定','primary')+'</div></section></dialog>';
+ }
+ function closeFilter(apply=false){
+   const sheet=$('#allocationSheet');
+   if(!sheet?.open)return false;
+   if(sheet.dataset.closing)return true;
+   sheet.dataset.closing='1';
+   const finish=()=>{
+     if(!sheet.isConnected)return;
+     sheet.close();
+     if(apply){
+       filters[+byCurrency]=new Set([...sheet.querySelectorAll('[aria-pressed=false]')].map(x=>x.dataset.id));
+       selected='';goto(page,false);
+       $('.allocationTrigger')?.focus({preventScroll:true});
+     }
+   };
+   const anim=Motion.panel(sheet.firstElementChild,true);
+   if(anim)anim.finished.then(finish,finish);else finish();
+   return true;
+ }
+ function filterAction(k,d){
+   const sheet=$('#allocationSheet');
+   if(!sheet)return false;
+   if(k==='allocationFilter'){
+     for(const el of sheet.querySelectorAll('.allocationOption'))el.setAttribute('aria-pressed',!filters[+byCurrency].has(el.dataset.id));
+     sheet.querySelector('.primary').disabled=false;
+     delete sheet.dataset.closing;
+     sheet.oncancel=e=>{e.preventDefault();closeFilter()};
+     sheet.onclick=e=>{if(e.target===sheet)closeFilter()};
+     sheet.showModal();Motion.panel(sheet.firstElementChild);
+     return true;
+   }
+   if(!sheet.open)return false;
+   if(sheet.dataset.closing)return true;
+   if(k==='allocationApply')return closeFilter(true);
+   for(const el of sheet.querySelectorAll('.allocationOption')){
+     if(k==='toggleAllocation'&&el.dataset.id===d)el.setAttribute('aria-pressed',el.getAttribute('aria-pressed')!=='true');
+     if(['allocationReset','allocationAll','allocationNone'].includes(k))el.setAttribute('aria-pressed',k!=='allocationNone');
+   }
+   sheet.querySelector('.primary').disabled=!sheet.querySelector('[aria-pressed=true]');
+   return true;
  }
  function allocation(){
-   const all=R.allocation(m,true),rows=all.groups.flatMap(g=>g.rows);
-   const currencies=[...new Set(rows.map(x=>x.ccy))].sort((a,b)=>(a==='CNY'?-1:b==='CNY'?1:a.localeCompare(b)));
-   const chosen=currencies.filter(c=>!excluded.has(c));
+   const {groups,total,options,chosen}=R.distribution(m,byCurrency,filters[+byCurrency]);
    const top=head('持仓分析',btn('portfolio','持仓明细'))+
-     '<div class="portfolioScope">'+strip('cashScope',['折合人民币','原币种'],+native,'pseg')+'</div>';
-   if(!currencies.length)return top+empty('暂无可分析的资产');
-   const controls='<div class="currencyPick" role="group" aria-label="选择币种">'+
-     currencies.map(c=>'<button data-act="pickCurrency" data-id="'+esc(c)+'" aria-pressed="'+chosen.includes(c)+'"><i aria-hidden="true"></i>'+esc(c)+'</button>').join('')+
-     (currencies.length>1?chosen.length<currencies.length?btn('allCurrencies','全选'):btn('clearCurrencies','清空'):'')+'</div>';
-   const panels=native?chosen:[''];
-   const cards=panels.map(c=>{
-     const groups=all.groups.map(g=>{
-       const items=g.rows.filter(x=>c?x.ccy===c:chosen.includes(x.ccy));
-       const sum=L.round(items.reduce((s,x)=>s+(c?x.value:x.cny),0));
-       return {key:g.key,total:sum,rows:items};
-     }).filter(g=>g.total>0).sort((a,b)=>b.total-a.total);
-     const total=L.round(groups.reduce((s,g)=>s+g.total,0));
-     if(!total)return '';
-     const id=g=>(c||'base')+'-'+g.key;
-     const format=v=>money(v,c||'CNY');
-     const focus=groups.find(g=>id(g)===selected);
-     let offset=0;
-     const arcs=groups.map(g=>{
-       const size=g.total*100/total,active=g===focus;
-       const arc='<circle cx="80" cy="80" r="65" pathLength="100" fill="none" stroke="'+palette[g.key]+'" stroke-width="'+
-         (active?24:19)+'" stroke-dasharray="'+(size-(groups.length===1?0:Math.min(.48,size*.12)))+' 100" stroke-dashoffset="'+(-offset)+
-         '" opacity="'+(!focus||active?1:.28)+'" transform="rotate(-90 80 80)" data-act="pickAsset" data-id="'+esc(id(g))+'"/>';
-       offset+=size;return arc;
-     }).join('');
-     const legend=groups.map(g=>'<button class="assetKey" data-act="pickAsset" data-id="'+esc(id(g))+'" aria-pressed="'+(focus===g)+'">'+
-       '<svg viewBox="0 0 12 12"><rect width="12" height="12" rx="3" fill="'+palette[g.key]+'"/></svg><span>'+esc(g.key)+'</span>'+
-       '<b>'+format(g.total)+'</b><small>'+(100*g.total/total).toFixed(2)+'%</small></button>').join('');
-     const label=c?esc(c)+' 持仓':chosen.length===currencies.length?'全部资产':'所选资产';
-     const details=(focus?[focus]:groups).map(g=>title(esc(g.key),'<span class="num">'+format(g.total)+'</span>')+list(g.rows.map(x=>holding(x,total,c)).join(''))).join('');
-     return {details,chart:'<section class="card distribution"><div class="spread"><strong>'+label+'</strong><small>含现金及活期</small></div>'+
-       '<div class="assetRing"><svg viewBox="0 0 160 160" role="img" aria-label="'+label+'类型占比">'+arcs+'</svg>'+
-       btn('allAssets','<small>'+esc(focus?.key||c||'折合人民币')+'</small><strong class="num">'+format(focus?.total??total)+'</strong><small>'+
-       (focus?(100*focus.total/total).toFixed(2)+'% · 全部':groups.length+' 类资产')+'</small>','ringCenter')+'</div>'+legend+'</section>',c,focus};
-   }).filter(Boolean);
-   return top+controls+(cards.length?cards.map(x=>x.chart).join('')+
-     '<p class="hint">'+(native?'各币种独立计算占比。':'按所选币种折合人民币计算占比。')+'不含负债和往来。点击扇区或类型查看明细。</p>'+
-     cards.filter(x=>!selected||x.focus).map(x=>(x.c?'<h2>'+esc(x.c)+' 明细</h2>':'')+x.details).join(''):empty('请选择要查看的币种'));
+     '<div class="portfolioScope">'+strip('cashScope',['资产类型分布','币种分布'],+byCurrency,'pseg')+'</div>';
+   if(!options.length)return top+empty('暂无可分析的资产');
+   const full=chosen.length===options.length;
+   const unit=byCurrency?'资产类型':'币种';
+   const summary=full?'全部'+unit:chosen.length&&chosen.length<=2?chosen.map(optionName).join('、'):'已选 '+chosen.length+' 种'+unit;
+   const label=byCurrency?'币种配置':'资产配置';
+   const header='<div class="allocationHead"><strong>'+label+'</strong><button class="allocationTrigger" data-act="allocationFilter" aria-haspopup="dialog"><span>'+esc(summary)+'</span>'+ic('next')+'</button></div>';
+   const footer=filterSheet(options);
+   if(!total)return top+header+empty('当前筛选没有持仓')+footer;
+   const focus=groups.find(g=>g.key===selected);
+   const color=g=>(byCurrency?currencyColors:palette)[g.key]||'#677589';
+   const name=g=>byCurrency?currencyNames[g.key]||g.key:g.key;
+   let offset=0;
+   const arcs=groups.map(g=>{
+     const size=g.total*100/total;
+     const arc='<circle cx="80" cy="80" r="65" pathLength="100" fill="none" stroke="'+color(g)+'" stroke-width="'+
+       (g===focus?24:19)+'" stroke-dasharray="'+(size-(groups.length===1?0:Math.min(.48,size*.12)))+' 100" stroke-dashoffset="'+(-offset)+
+       '" opacity="'+(!focus||g===focus?1:.28)+'" transform="rotate(-90 80 80)" data-act="pickAsset" data-id="'+esc(g.key)+'"/>';
+     offset+=size;return arc;
+   }).join('');
+   const legend=groups.map(g=>'<button class="assetKey" data-act="pickAsset" data-id="'+esc(g.key)+'" aria-pressed="'+(focus===g)+'">'+
+     '<svg viewBox="0 0 12 12"><rect width="12" height="12" rx="3" fill="'+color(g)+'"/></svg><span>'+esc(name(g))+(byCurrency?'<small>'+esc(g.key)+'</small>':'')+'</span>'+
+     '<b>'+money(g.total)+(byCurrency?'<small>'+money(g.original,g.key)+'</small>':'')+'</b><small>'+(100*g.total/total).toFixed(2)+'%</small></button>').join('');
+   const details=(focus?[focus]:groups).map(g=>title(esc(name(g)),'<span class="num">'+money(g.total)+'</span>')+list(g.rows.map(x=>holding(x,total)).join(''))).join('');
+   return top+'<section class="card distribution">'+header+
+     '<div class="assetRing"><svg viewBox="0 0 160 160" role="img" aria-label="'+label+'占比">'+arcs+'</svg>'+
+     btn('allAssets','<small>'+esc(focus?name(focus):full?'总资产':'所选资产')+'</small><strong class="num">'+money(focus?.total??total)+'</strong><small>'+
+     (focus?(100*focus.total/total).toFixed(2)+'% · 全部':'折合人民币')+'</small>','ringCenter')+'</div>'+legend+'</section>'+
+     '<p class="hint">'+(byCurrency?'金额上行为折合人民币，下行为原币。':'')+'按所选资产的人民币市值计算占比，不含负债和往来。</p>'+details+footer;
  }
  function choose(start,end,preset=-1){
    if(!Market.validDate(start)||!Market.validDate(end)||start>end||end>today||R.span(start,end)>1095)throw Error('请选择不超过三年且不晚于今天的区间');
@@ -311,12 +351,10 @@ const PerformanceUI=(()=>{
    Object.assign(state,{start,end,preset,month:mon(end)});
  }
  function act(k,d){
-   if(k==='allocation'){native=false;excluded.clear();selected='';goto('allocation');return true}
+   if(k==='allocation'){byCurrency=false;filters.forEach(x=>x.clear());selected='';goto('allocation');return true}
    if(page==='allocation'){
-     if(k==='cashScope')native=!!+d;
-     else if(k==='pickCurrency')excluded.has(d)?excluded.delete(d):excluded.add(d);
-     else if(k==='allCurrencies')excluded.clear();
-     else if(k==='clearCurrencies')excluded=new Set(R.allocation(m,true).groups.flatMap(g=>g.rows.map(x=>x.ccy)));
+     if(filterAction(k,d))return true;
+     if(k==='cashScope')byCurrency=!!+d;
      else if(!['allAssets','pickAsset'].includes(k))return false;
      selected=k==='pickAsset'&&selected!==d?d:'';
      goto(page,false);return true;
@@ -356,5 +394,5 @@ const PerformanceUI=(()=>{
    if(Market.validDate(d)&&d>=firstDay&&d<=today){state.month=d;goto(page,false)}
    else e.target.value=state.month.slice(0,7);
  });
- return {flows,changeLine,changeDetails,act,render,reason,reset,pct,itemName,allocation,wallet};
+ return {closeFilter,flows,changeLine,changeDetails,act,render,reason,reset,pct,itemName,allocation,wallet};
 })();

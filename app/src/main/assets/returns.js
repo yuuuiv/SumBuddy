@@ -336,6 +336,28 @@ const Returns=(()=>{
    for(const g of list)g.rows.sort((a,b)=>b.cny-a.cny);
    return {groups:list,total:L().round(list.reduce((s,g)=>s+g.total,0))};
  }
- return {calendarStart,trimCache,origin,bankMarks,latestIncome,validate,merge,readBasis,fixing,exposure,netBase,exchange,incomes,allocation,dayAdd,span,annual};
+ // Use one set of priced rows for both projections. Native amounts are
+ // additive only within one currency, never across the chart.
+ function distribution(m,byCurrency,excluded=new Set()){
+   const entries=allocation(m,true).groups.flatMap(g=>g.rows.map(x=>({...x,type:g.key})));
+   const filter=x=>byCurrency?x.type:x.ccy;
+   const options=[...new Set(entries.map(filter))];
+   if(!byCurrency)options.sort((a,b)=>['CNY',...M.fx].indexOf(a)-['CNY',...M.fx].indexOf(b));
+   const chosen=options.filter(k=>!excluded.has(k));
+   const map=new Map();
+   for(const x of entries){
+     if(!chosen.includes(filter(x)))continue;
+     const key=byCurrency?x.ccy:x.type;
+     if(!map.has(key))map.set(key,{key,total:0,rows:[]});
+     const group=map.get(key);
+     group.rows.push(x);
+     group.total=L().round(group.total+x.cny);
+     if(byCurrency)group.original=L().round((group.original||0)+x.value);
+   }
+   const groups=[...map.values()].sort((a,b)=>b.total-a.total);
+   for(const g of groups)g.rows.sort((a,b)=>b.cny-a.cny);
+   return {groups,options,chosen,total:L().round(groups.reduce((s,g)=>s+g.total,0))};
+ }
+ return {distribution,calendarStart,trimCache,origin,bankMarks,latestIncome,validate,merge,readBasis,fixing,exposure,netBase,exchange,incomes,allocation,dayAdd,span,annual};
 })();
 if(typeof module!=='undefined')module.exports=Returns;

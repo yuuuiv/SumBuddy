@@ -4,6 +4,11 @@ Sum 是合计，Buddy 是搭子。SumBuddy 是一个 Android 记账工具，可�
 
 [下载最新版 SumBuddy.apk](https://github.com/yuuuiv/SumBuddy/releases/latest/download/SumBuddy.apk) · [版本记录](https://github.com/yuuuiv/SumBuddy/releases)
 
+## 1.13.1 更新
+
+- 持仓分析分为资产类型分布和币种分布。币种在同一张图中比较，列出原币金额、人民币市值和占比，含现金及活期。
+- 右上角打开底部多选面板。按币种筛选资产类型，或按资产类型筛选币种，确定后按所选范围重算占比。支持全选、清空、重置及返回取消。
+
 ## 1.13.0 更新
 
 - 资产页可直接打开持仓分析。勾选币种后，可合并折算为人民币或按原币分图查看类型占比，两种视图都包含现金和活期。

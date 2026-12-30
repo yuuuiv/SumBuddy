@@ -53,6 +53,20 @@ assert.equal(R.annual(5,0,10),null);
 assert.equal(R.allocation(live).total,1207);
 assert.equal(R.allocation(live,true).total,1257);
 assert.equal(R.allocation(live).groups.find(g=>g.key==='余额宝').rows[0].wallet.length,1);
+{
+ const portfolio={rates:{CNY:1,USD:7,HKD:.9,JPY:.05,KRW:.005},positions:[{product:'美股',ccy:'USD',value:100}],
+   accounts:[['现金','CNY',100],['美元活期','USD',50],['港币','HKD',100],['日元','JPY',1000],['韩元','KRW',2000],['欠款','USD',50,true]].map(([n,ccy,b,debt])=>({n,ccy,b,debt}))};
+ const fx=R.distribution(portfolio,true);
+ assert.equal(fx.groups.length,5);
+ assert.equal(fx.total,1300);
+ assert.equal(fx.groups[0].original,150);
+ assert.equal(fx.groups[0].total,1050);
+ assert.equal(R.distribution(portfolio,true,new Set(['美股'])).total,600);
+ const only=R.distribution(portfolio,false,new Set(['CNY','HKD','JPY','KRW']));
+ assert.equal(only.total,1050);
+ assert.deepEqual(only.groups.map(x=>x.total),[700,350]);
+ assert.equal(R.distribution(portfolio,false).total,fx.total);
+}
 const trade=T.prepare(plan.data,{g:0,c:'000222.SZ',date:today,side:'买入',q:'2',price:'10.5',n:'示例'},today);
 assert.equal(I.snapshot(trade.data,today).groups[0].total,11);
 assert.equal(I.snapshot(trade.data,prior).groups[0].total,-3);

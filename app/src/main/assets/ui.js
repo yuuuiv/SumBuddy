@@ -298,17 +298,20 @@ function picker(label,field,vals,now,placeholder='请选择'){
 const field=(title,k,v,type='text',attrs='')=>`<label>${title}<input data-k="${k}" type="${type}" value="${esc(v)}" ${attrs}></label>`;
 function edit(){
  const change=RecordUI.edit(),projects=change?.available||m.friends;
- const accts=m.accounts.map(a=>[a.n,a.n+' · '+a.ccy]);
  return (change?head('编辑账单'):head('核对草稿',btn('add',ic('plus')+'加一笔')))+
  (original?`<details><summary>查看识别文字</summary><pre>${esc(original)}</pre></details>`:'')+
  draft.map((r,i)=>{
  const regular=['收入','支出'].includes(r.type),accrual=regular&&r.basis==='权责发生';
  const xy=r.type==='闲鱼到账',fr=r.type.startsWith('往来'),split=L.splitTypes.includes(r.type);
  const acc=m.accounts.find(x=>x.n===r.account);
+ const moving=r.type==='转账',dest=m.accounts.find(x=>x.n===r.target);
+ const leg=r.legCcy||dest?.ccy||'';
  const claim=fr&&projects.find(x=>x.id===r.target);
  const unit=xy?'CNY':r.ccy||acc?.ccy||(claim&&!claim.paidInCny?claim.ccy:'')||(accrual||fr?'CNY':'');
+ const destinations=m.accounts.filter(a=>a.n!==r.account&&!!a.debt===(r.type==='还款')&&
+   (moving?(!leg||a.ccy===leg):(!unit||a.ccy===unit))).map(a=>[a.n,a.n+' · '+a.ccy]);
  const choices=fr&&claim?FxUI.options.filter(([c])=>c==='CNY'&&!claim.paidInNative||c===claim.ccy&&!claim.paidInCny):FxUI.options;
- const wallets=m.accounts.filter(a=>(!unit||a.ccy===unit)&&(!(xy||fr)||!a.debt&&a.k!=='定期存款')).map(a=>[a.n,a.n+' · '+a.ccy]);
+ const wallets=m.accounts.filter(a=>(!unit||a.ccy===unit)&&(!moving||!a.debt)&&(!(xy||fr)||!a.debt&&a.k!=='定期存款')).map(a=>[a.n,a.n+' · '+a.ccy]);
  const o=xy&&Corrections.order(db,r.order);
  const fixed=change?.metadata;
  const linked=change&&(fr||xy);
@@ -323,12 +326,13 @@ function edit(){
  ${o?note(esc(o.tier)+' · 实付 '+money(o.gross)+' − 手续费 '+money(o.fee)+' = 预计 '+money(o.net)+'。填实收额，不再扣费。'):''}
  ${fr&&linked&&!change.canRetarget?slot('结算项目',esc(claim?claim.person+' · '+claim.title:r.target)):fr?picker('结算项目','target',projects.filter(f=>(f.remain>0)===(r.type==='往来收款')).map(f=>[f.id,f.person+' · '+f.title+' · '+money(L.payable(f,f.ccy),f.ccy)]),r.target):''}
  ${fixed?'':`${accrual?field('往来对象','person',r.person,'text','maxlength="40" placeholder="对方昵称或机构"'):''}
- <div class="${xy?'':'two'}">${xy?'':picker(fr?'结算币种':'币种','ccy',choices,unit,accrual||fr?'请选择':'跟随账户')}
- ${field((xy?'实际收到':fr?'本次结算':'金额')+' · '+esc(unit||'原币'),'amount',r.amount,'text',['JPY','KRW'].includes(unit)?'inputmode="numeric" maxlength="10" placeholder="整数"':'inputmode="decimal" maxlength="13" placeholder="0.00"')}</div>
- ${accrual?'':picker(L.positive.includes(r.type)?'收款账户':'扣款账户','account',wallets,r.account,'选择实际收付款账户')}
+ <div class="${xy?'':'two'}">${xy?'':picker(fr?'结算币种':moving?'转出币种':'币种','ccy',choices,unit,accrual||fr?'请选择':'跟随账户')}
+ ${field((xy?'实际收到':fr?'本次结算':moving?'转出金额':'金额')+' · '+esc(unit||'原币'),'amount',r.amount,'text',['JPY','KRW'].includes(unit)?'inputmode="numeric" maxlength="10" placeholder="整数"':'inputmode="decimal" maxlength="13" placeholder="0.00"')}</div>
+ ${accrual?'':picker(L.positive.includes(r.type)?'收款账户':moving?'转出账户':'扣款账户','account',wallets,r.account,'选择实际收付款账户')}
  ${!accrual&&unit&&!wallets.length?btn('local-account',ic('plus')+'添加 '+unit+' 账户','soft mt full',unit):''}
+ ${moving&&!change?.cross?`<div class="two">${picker('转入币种','legCcy',FxUI.options,leg,'跟随账户')}${unit&&leg&&unit!==leg?field('实际转入 · '+esc(leg),'legAmount',r.legAmount??'','text',['JPY','KRW'].includes(leg)?'inputmode="numeric" placeholder="整数"':'inputmode="decimal" placeholder="0.00"'):'<label>转入金额<input disabled placeholder="'+(unit&&leg?'同转出金额':'先选两端币种')+'"></label>'}</div>`:''}
  ${change?.cross?field('实际转入 · '+esc(change.input.incoming.ccy),'legAmount',r.legAmount,'text','inputmode="decimal"'):''}
- ${['转账','还款'].includes(r.type)?change?.cross?slot('转入账户',esc(r.target)):picker('转入账户','target',accts.filter(([n,c])=>n!==r.account&&(!unit||c.endsWith(' · '+unit))),r.target):FxUI.panel(r,unit,acc)}
+ ${['转账','还款'].includes(r.type)?change?.cross?slot('转入账户',esc(r.target)):picker('转入账户','target',destinations,r.target):FxUI.panel(r,unit,acc)}
  ${claim?.ccy&&claim.ccy!=='CNY'?note('项目还剩 '+money(claim.nativeRemain,claim.ccy)+'，按原约定折合 '+money(Math.abs(claim.remain))+'。结算按项目原汇率冲减待结款。'):''}
  ${split?field(r.type==='指定分摊'?'朋友各自金额 · 余款归自己':r.type==='AA'?'朋友昵称 · 加上自己均摊':'朋友昵称 · 只在朋友间均摊','split',r.split,'text',`placeholder="${r.type==='指定分摊'?'甲=80、乙=120':'甲、乙'}"`):''}
 `}
@@ -358,6 +362,7 @@ function standardPreview(){
  <div class="total">${money(last.net)}</div><small>本次变化 ${signed(L.round(last.net-first.net))}　共 ${review.results.length} 条流水</small></div>${tear}
  <div class="ticketBody">${slot('写入前',num(first.net))}${slot(review.results.some(q=>q.r.accrual||q.r.basis)?'现金变化':'个人净收支',signed(L.round(review.results.some(q=>q.r.accrual||q.r.basis)?last.cash-first.cash:review.results.reduce((a,q)=>a+q.r.net,0))))}</div></div>`+
  review.results.map(({r,feedback,mine})=>`<div class="card mt"><div class="spread"><h3>${esc(r.type)} · ${esc(r.date)}</h3><b>${num(r.amount,r.ccy)}</b></div><p class="hint wrap">${esc(labelOf(r))} · ${esc(r.memo||r.account)}</p>
+ ${r.legCcy?transferDetail(r):''}
  ${r.ccy!=='CNY'&&r.bookFx&&!['转账','还款'].includes(r.type)?slot('折算依据',FxUI.label(r))+slot('折合人民币',num(L.round(r.amount*r.bookFx)))+(r.settledCny?slot('冲减往来',num(r.settledCny)):''):''}
  ${r.ccy!=='CNY'&&!r.basis&&r.bookFx&&Math.abs(Market.activeFX(m,m.accounts.find(a=>a.n===r.account))-r.bookFx)>1e-9?note('本笔折合金额按所选汇率固定。账户余额保留原币，净资产按账户估值汇率计算。'):''}
  ${r.basis?note('权责发生 · 只登记'+r.account+'，现金余额不变。'):r.accrual?note('结算往来，只在收付流水中计入本次金额。'):''}
@@ -662,7 +667,7 @@ document.addEventListener('change',e=>{
      r.ccy=f?.paidInNative?f.ccy:'CNY';
    }
    if(r.ccy&&m.accounts.find(x=>x.n===r.account)?.ccy!==r.ccy)r.account='';
-   if(!RecordUI.edit()?.cross&&['转账','还款'].includes(r.type)&&m.accounts.find(x=>x.n===r.target)?.ccy!==r.ccy)r.target='';
+   if(!RecordUI.edit()?.cross&&r.type==='还款'&&m.accounts.find(x=>x.n===r.target)?.ccy!==r.ccy)r.target='';
    if(r.type.startsWith('往来')){
      const f=(RecordUI.edit()?.available||m.friends).find(x=>x.id===r.target);
      if(f)r.amount=L.payable(f,r.ccy||'CNY');
@@ -672,7 +677,14 @@ document.addEventListener('change',e=>{
  if(k==='account'){
    const c=m.accounts.find(x=>x.n===r.account)?.ccy;
    if(c&&r.ccy!==c){FxUI.reset(r);r.ccy=c}
-   if(!RecordUI.edit()?.cross&&['转账','还款'].includes(r.type)&&m.accounts.find(x=>x.n===r.target)?.ccy!==c)r.target='';
+   if(!RecordUI.edit()?.cross&&r.type==='还款'&&m.accounts.find(x=>x.n===r.target)?.ccy!==c)r.target='';
+ }
+ if(k==='type'){delete r.legCcy;delete r.legAmount}
+ if(r.type==='转账'&&!RecordUI.edit()?.cross){
+   if(k==='legCcy'&&m.accounts.find(a=>a.n===r.target)?.ccy!==r.legCcy)r.target='';
+   if(k==='target')r.legCcy=m.accounts.find(a=>a.n===r.target)?.ccy||'';
+   if(k==='account'&&r.target===r.account)r.target='';
+   if(k==='ccy'||k==='legCcy'||!r.legCcy||r.legCcy===r.ccy)delete r.legAmount;
  }
  if(k==='type'&&['转账','还款'].includes(r.type))FxUI.reset(r);
  if(k==='type'&&(r.type==='闲鱼到账'||r.type.startsWith('往来'))){r.ccy='CNY';r.account='';FxUI.reset(r)}

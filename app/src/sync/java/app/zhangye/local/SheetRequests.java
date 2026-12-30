@@ -77,6 +77,38 @@ final class SheetRequests {
         check(current.equals(start+sum+"),2))")||current.equals(updated));
         return updated;
     }
+    // Only adapt a new row's known template. No account names or free text in formulas.
+    private static void crossTransfer(JSONArray out,int sheet,int row,JSONArray cells,JSONArray protect,JSONObject op)throws Exception{
+        JSONObject leg=op.getJSONObject("incoming");
+        String from=currency(op),to=currency(leg),id=op.getString("id");
+        double received=leg.getDouble("amount");
+        check("转账".equals(op.getString("type"))&&id.matches("ZY-[a-zA-Z0-9-]{3,90}")&&!from.equals(to)
+            &&!op.getString("target").isEmpty()&&!op.getString("target").equals(op.getString("account"))
+            &&received==op.getDouble("split"),"跨币转账信息不完整");
+        unit(from,op.getDouble("amount"));unit(to,received);
+        for(int col:new int[]{7,9}){
+            writable(protect,row,col);
+            JSONObject cell=cells.getJSONObject(col);
+            check(!cell.has("note")&&!cell.has("chipRuns"),"跨币公式列含批注或智能芯片");
+        }
+        String h=cells.getJSONObject(7).getJSONObject("userEnteredValue").getString("formulaValue");
+        String j=cells.getJSONObject(9).getJSONObject("userEnteredValue").getString("formulaValue");
+        String gate="IF(G"+row+"<>\"\",\"请清空参与人\",";
+        String lookup="IFNA(VLOOKUP(E"+row+",'账户计算'!$A$5:$B$52,2,FALSE),\"\")";
+        String block="AND(E"+row+"<>\"\",K"+row+"<>"+lookup+"),\"仅限同币转账\",";
+        String start="=IF(AND(H"+row+"=\"已入账\",OR(D"+row+"=\"转账\",D"+row+"=\"还款\")),";
+        check(h.startsWith("=IF(OR(D"+row+"=\"AA\",")&&h.contains(gate)&&h.contains(block)
+            &&h.indexOf(gate)==h.lastIndexOf(gate)&&h.indexOf(block)==h.lastIndexOf(block)
+            &&j.equals(start+"C"+row+",\"\")"),"H 或 J 列跨币转账模板不匹配");
+        String match="AND(D"+row+"=\"转账\",K"+row+"=\""+from+"\","+lookup+"=\""+to+"\",P"+row+"=\""+id+
+            "\",COUNTIF($P$6:$P$1205,P"+row+")=1)";
+        int digits=to.equals("JPY")||to.equals("KRW")?0:2;
+        String valid="IF(AND(ISNUMBER(G"+row+"),G"+row+">0,ROUND(G"+row+","+digits+")=G"+row+"),\"已入账\",\"请核对转入金额\")";
+        formula(out,sheet,row,8,h.replace(gate,"IF(AND(G"+row+"<>\"\",NOT("+match+")),\"请清空参与人\",")
+            .replace(block,match+","+valid+","+block));
+        formula(out,sheet,row,10,start+"IF("+match+",G"+row+",C"+row+"),\"\")");
+        put(out,sheet,row,7,received);
+    }
     private static String paymentStatus(int row,JSONObject op,String original)throws Exception{
         String c=currency(op),f="'朋友往来'!",r=f+"Y"+op.getInt("projectRow");
         String guard="IF(K"+row+"<>\"CNY\",\"请选择人民币账户\",";
@@ -430,6 +462,7 @@ final class SheetRequests {
                             formula(requests,s,row,8,paymentStatus(row,op,h.getJSONObject("userEnteredValue").getString("formulaValue")));
                         }
                     }
+                    if(op.has("incoming"))crossTransfer(requests,s,row,cells,protect,op);
                     put(requests,s,row,1,op.getInt("date"),op.getString("account"),op.getDouble("amount"),op.getString("type"),op.getString("target"),op.getString("memo"));
                     put(requests,s,row,16,op.getString("id"));
                     if(op.has("category"))put(requests,s,row,22,op.getString("category"));

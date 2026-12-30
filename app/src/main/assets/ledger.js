@@ -246,9 +246,16 @@ const Ledger = (() => {
    }else if(['转账','还款'].includes(r.type)) {
      const dest=m.accounts.find(x=>x.n===r.target);
      requireThat(dest&&dest.n!==acct.n,'请选择不同的转入账户');
-     requireThat(dest.ccy===r.ccy,'转账和还款只支持相同币种');
+     requireThat(!input.legCcy||input.legCcy===dest.ccy,'转入币种与账户不符');
+     if(dest.ccy!==r.ccy){
+       requireThat(r.type==='转账','还款请选择相同币种');
+       requireThat(+input.legAmount>0,'请填写实际转入金额');
+       r.legCcy=dest.ccy;
+       r.legAmount=amount(input.legAmount,dest.ccy);
+       r.incoming={account:dest.n,ccy:dest.ccy,amount:r.legAmount};
+     }
      requireThat(!!dest.debt===(r.type==='还款'),'还信用账户请选还款，其他账户请选转账');
-     change(dest,r.amount);
+     change(dest,r.legAmount??r.amount);
    }
    r.id=id;r.sheetId=r.sheetId||id;
    if(!m.usedIds)m.usedIds=new Set(m.history.flatMap(h=>[h.id,h.sheetId||h.id]));
@@ -260,7 +267,7 @@ const Ledger = (() => {
    if(!accrual&&!['转账','还款'].includes(r.type))m.cash=round(m.cash+sign*r.amount*balanceRate,100000000);
    else if(r.type==='转账'||r.type==='还款'){
      const dst=m.accounts.find(x=>x.n===r.target);
-     m.cash=round(m.cash+r.amount*(quotes().activeFX(m,dst)-balanceRate),100000000);
+     m.cash=round(m.cash+(r.legAmount??r.amount)*quotes().activeFX(m,dst)-r.amount*balanceRate,100000000);
    }
    r.net=walletInterest(r)||grouped.includes(r.type)?0:round(sign*mine*rate);
    m.history.push(r);
@@ -384,7 +391,7 @@ const Ledger = (() => {
    replay(db);return db;
  }
  function handoff(db){
-   return {format:'zhangye.changes.v1',orders:copy(db.orders.filter(o=>o.local14||o.ship14)),demo:!!db.demo,base:db.asof,fxDate:db.fxDate,generated:day(),categoryEdits:copy(db.categoryEdits||[]),batches:db.batches.map(b=>({uid:b.uid,rows:b.rows.map(r=>({id:r.id,sheetId:r.sheetId,date:r.date,account:r.account,amount:r.amount,ccy:r.ccy,type:r.type,category:r.category||"",bookFx:r.bookFx??db.rates[r.ccy],target:r.target,memo:r.memo,split:r.split,order:r.order,...(r.basis?{basis:r.basis,person:r.person}:{}),...(r.accrual?{accrual:r.accrual,person:r.person}:{})}))}))};
+   return {format:'zhangye.changes.v1',orders:copy(db.orders.filter(o=>o.local14||o.ship14)),demo:!!db.demo,base:db.asof,fxDate:db.fxDate,generated:day(),categoryEdits:copy(db.categoryEdits||[]),batches:db.batches.map(b=>({uid:b.uid,rows:b.rows.map(r=>({id:r.id,sheetId:r.sheetId,date:r.date,account:r.account,amount:r.amount,ccy:r.ccy,type:r.type,category:r.category||"",bookFx:r.bookFx??db.rates[r.ccy],target:r.target,memo:r.memo,split:r.split,...(r.legCcy?{legAmount:r.legAmount,legCcy:r.legCcy}:{}),order:r.order,...(r.basis?{basis:r.basis,person:r.person}:{}),...(r.accrual?{accrual:r.accrual,person:r.person}:{})}))}))};
  }
  return {types,positive,splitTypes,grouped,transferAmount,denomination,exchange,selectedRate,fxFields,feeTerms,originalUnits,fxMarker,payable,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff};
 })();

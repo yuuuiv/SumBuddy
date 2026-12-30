@@ -88,6 +88,23 @@ def check(browser, assets):
     page.evaluate("() => start([{}])")
     page.select_option('[data-k="ccy"]', 'JPY')
     assert page.locator('[data-act="fxChoice"][data-id="four"]').is_visible()
+    page.evaluate("""()=>{
+        App.id=()=> 'test-pair';
+        db.accounts.push({n:'日元账户',ccy:'JPY',b:0});
+        db.rates.JPY=.05;
+        m=L.replay(db);start([{}]);
+    }""")
+    page.select_option('[data-k="type"]','转账')
+    page.select_option('[data-k="ccy"]','CNY')
+    page.select_option('[data-k="account"]','工资卡')
+    page.fill('[data-k="amount"]','200')
+    page.select_option('[data-k="legCcy"]','JPY')
+    page.fill('[data-k="legAmount"]','4100')
+    page.select_option('[data-k="target"]','日元账户')
+    tap("review")
+    assert page.evaluate("page==='review'"), page.inner_text('#toast')
+    assert '4,100' in page.inner_text('.transferDetail')
+    assert page.evaluate("review.results[0].r.net===0 && review.results[0].r.legCcy==='JPY'")
     assert not errors, errors
     page.close()
     print(f"PASS: {len(assets)} packaged assets, both sync previews, cancel and JPY controls")

@@ -1,6 +1,7 @@
 'use strict';
 const Reconcile=(()=>{
  const L=typeof module==='undefined'?Ledger:require('./ledger.js');
+ const MarketData=typeof module==='undefined'?Market:require('./market.js');
  const day=n=>new Date(Math.floor(n-25569)*86400000).toISOString().slice(0,10);
  const serial=s=>Date.parse(s+'T00:00:00Z')/86400000+25569;
  const supported=['收入','支出','利息','退款','手续费','转账','还款'];
@@ -18,6 +19,7 @@ const Reconcile=(()=>{
  const paid=o=>o.status==='已到账';
  const txRow=r=>({id:ta(r),date:r.date,account:r.account,amount:r.amount,type:r.type==='闲鱼到账'?'收入':r.type,
                   target:r.target||'',memo:r.memo||'',split:r.split||'',ccy:r.ccy,...(r.ccy!=='CNY'&&r.bookFx?{bookFx:r.bookFx}:{}),
+                  ...(r.type==='转账'&&r.legCcy?{split:r.legAmount,incoming:{ccy:r.legCcy,amount:r.legAmount}}:{}),
                   ...(r.settledCny?{settledCny:r.settledCny}:{})});
  const xy=id=>'XY-'+id;
  const pick=(a,i)=>a[i]||'';
@@ -391,6 +393,9 @@ const Reconcile=(()=>{
      if(payment(op)){
        const cleared=op.settledCny||op.amount;
        if(op.type==='往来收款')receivable-=cleared;else payable-=cleared;
+     }else if(op.incoming){
+       move(op.target,op.incoming.amount,op.incoming.ccy);
+       net+=op.incoming.amount*op.incoming.rate-op.amount*(op.bookFx||1);
      }else if(op.target)move(op.target,op.amount,op.ccy);else net+=L.round(inc*(op.bookFx||1));
    }
    const balances=Array.from(movements,([name,delta])=>{
@@ -579,6 +584,13 @@ const Reconcile=(()=>{
    };
    const ordinary=t=>currency(t)&&supported.includes(t.type)&&!t.split&&
      (['转账','还款'].includes(t.type)?matching(t.target,t.ccy)&&t.account!==t.target&&!!a.get(t.target).debt===(t.type==='还款'):!t.target);
+   function crossTransfer(t){
+     const leg=t.incoming;
+     if(!leg||t.type!=='转账'||leg.ccy===t.ccy||!currency(t)||!matching(t.target,leg.ccy)||
+        a.get(t.account).debt||a.get(t.target).debt||t.account===t.target||!/^ZY-[a-zA-Z0-9-]{3,90}$/.test(t.id))return false;
+     leg.rate=MarketData.activeFX(m,a.get(t.target));
+     return leg.rate>0&&L.transferAmount(t,leg.ccy)===leg.amount;
+   }
    // Only pull a foreign transfer when the two posted legs agree with the sheet and account currencies.
    function postedLeg(t){
      if(!['转账','还款'].includes(t.type)||t.account===t.target)return null;
@@ -622,7 +634,7 @@ const Reconcile=(()=>{
      const here=byid.get(id);
      if(base.T.has(id)){if(!here)conflicts.push('本机缺少已同步流水 · '+id);continue}
      if(here){
-       if(!eqT(here,t))conflicts.push('同编号流水不同 · '+id);
+       if(!eqT(here,t)||here.incoming&&postedLeg(t)?.amount!==here.incoming.amount)conflicts.push('同编号流水不同 · '+id);
        else down.push('已在表格入账，仅关联编号 · '+textT(t));
        continue;
      }
@@ -687,6 +699,8 @@ const Reconcile=(()=>{
          }
          if(!(t.settledCny>0))conflicts.push('请核实外币结算折算额 · '+t.target);
        }
+     }else if(t.incoming){
+       if(!crossTransfer(t)){conflicts.push('跨币转账两端账户、币种或金额不符 · '+textT(t));continue}
      }else if(!ordinary(t)||!(/^(XY-\d{19}|ZY-[0-9a-zA-Z-]{3,90})$/.test(t.id))){
        skips.push(textT(t)+' · 暂不支持此业务或账户');continue;
      }
@@ -736,6 +750,8 @@ const Reconcile=(()=>{
        ok(f&&eqF(op,f)&&op.row===f.row,'往来回读不符 · '+op.title);
      }else if(op.kind==='tx'){
        const t=remote.T.get(op.id);
+       if(op.incoming)ok(t?.row===op.row&&t.posted?.[0]===-op.amount&&t.posted[1]===op.incoming.amount&&
+         remote.A.get(op.target)===op.incoming.ccy,'跨币转账两端回读不符 · '+op.id);
        ok(t&&(op.ccy==='CNY'||t.bookFx>0)&&eqT(t,{...op,date:day(op.date)}),'未核实流水 · '+op.id);
      }else{
        const o=remote.O.get(op.id);

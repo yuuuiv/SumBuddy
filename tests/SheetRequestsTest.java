@@ -80,6 +80,23 @@ public final class SheetRequestsTest {
         next.put("bookFx",6.5432);
         row.getJSONObject(5).put("effectiveValue",new JSONObject().put("stringValue","spill"));
         refused(memo,f);
+        JSONObject transfer=fixture(false,false,false,false);
+        transfer.getJSONArray("sheets").remove(1);
+        JSONArray cells=transfer.getJSONArray("sheets").getJSONObject(0).getJSONArray("data").getJSONObject(0)
+            .getJSONArray("rowData").getJSONObject(0).getJSONArray("values");
+        cells.getJSONObject(7).getJSONObject("userEnteredValue").put("formulaValue",
+            "=IF(OR(D39=\"AA\",FALSE),\"\",IF(G39<>\"\",\"请清空参与人\",IFS(AND(E39<>\"\",K39<>IFNA(VLOOKUP(E39,'账户计算'!$A$5:$B$52,2,FALSE),\"\")),\"仅限同币转账\",TRUE,\"已入账\")))");
+        cells.getJSONObject(9).getJSONObject("userEnteredValue").put("formulaValue",
+            "=IF(AND(H39=\"已入账\",OR(D39=\"转账\",D39=\"还款\")),C39,\"\")");
+        JSONObject leg=new JSONObject().put("amount",4100).put("ccy","JPY");
+        JSONArray pair=new JSONArray().put(new JSONObject().put("kind","tx").put("id","ZY-pair").put("row",39)
+            .put("type","转账").put("date",46385).put("account","钱包").put("target","外币").put("memo","")
+            .put("ccy","CNY").put("amount",200).put("split",4100).put("incoming",leg));
+        JSONArray updatesPair=SheetRequests.prepare(q->transfer,pair);
+        if(updatesPair.length()!=5||!updatesPair.toString().contains("ROUND(G39,0)")||
+            !updatesPair.toString().contains(",G39,C39)"))throw new AssertionError();
+        leg.put("amount",4000);refused(pair,transfer);leg.put("amount",4100);
+        cells.getJSONObject(9).put("note","reserved");refused(pair,transfer);
         JSONObject t=new JSONObject().put("kind","tx").put("row",39).put("id","XY-"+id).put("amount",19.88).put("date",46384)
              .put("account","电子钱包").put("type","收入").put("target","").put("memo","=should remain literal");
         JSONObject o=new JSONObject().put("kind","change").put("id",id).put("row",43).put("status","已到账").put("received",19.88)

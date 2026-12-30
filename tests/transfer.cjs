@@ -170,6 +170,35 @@ const blank={v:1,asof:date,fxDate:date,rates:{CNY:1,JPY:.05,USD:7},accounts:acco
  assert.deepEqual(update.impact.balances.map(x=>x.next),[9000,88]);
  assert.equal(update.impact.net,-2);
 }
+{
+ const row={type:'转账',date,account:cny,amount:200,ccy:'CNY',target:jpy,legAmount:4100,legCcy:'JPY'};
+ for(const bad of [{legAmount:''},{legAmount:1.2},{legCcy:'USD'}])assert.throws(()=>L.preview(blank,[{...row,...bad}],'bad'));
+ const b=L.preview(blank,[row],'pair'),local={...blank,batches:[b.batch]};
+ const shown=L.replay(local);
+ assert.deepEqual(shown.accounts.map(x=>x.b),[8800,4100,0]);
+ assert.equal(shown.cash,9005);
+ assert.equal(shown.history[0].net,0);
+ const p=R.plan(local,raw);
+ assert.equal(p.ops.length,1);
+ assert.equal(p.impact.net,5);
+ assert.deepEqual(p.impact.balances.map(x=>x.next),[8800,4100]);
+ const after=L.copy(raw);
+ after[0].push([serial,cny,200,'转账',jpy,'',4100,'已入账',-200,4100,'CNY',1,'',0,'',p.ops[0].id]);
+ after[3][0][2]=8800;after[3][1][2]=4100;
+ assert.equal(R.plan(R.finish(p,after),after).ops.length,0);
+ after[0][1][9]=200;
+ assert.throws(()=>R.finish(p,after));
+ const reverse=L.preview(local,[{...row,account:jpy,amount:4100,ccy:'JPY',target:cny,legAmount:199.23,legCcy:'CNY'}],'reverse');
+ assert.equal(reverse.results[0].after.cash,8999.23);
+ const C=require(src+'corrections'),id=shown.history[0].id;
+ const edit=C.saveRow(local,shown,id,{...C.makeDraft(local,shown,id).input,legAmount:4200});
+ assert.equal(edit.after.accounts[1].b,4200);
+ assert.equal(edit.after.cash,9010);
+ const both=R.plan({...local,batches:[b.batch,reverse.batch]},raw);
+ assert.equal(both.ops.length,2);
+ assert.equal(both.impact.net,-.77);
+ assert.equal(both.impact.balances.find(x=>x.name===jpy).next,0);
+}
 const history=[{id:'sample-1',date,account:cny,amount:204,type:'转账',target:jpy,net:0,ccy:'CNY'},{id:'sample-2',date,account:jpy,amount:4000,type:'转账',target:usd,net:0,ccy:'JPY'}];
 const legs=[4200,28.6];
 const updated=L.copy(raw);

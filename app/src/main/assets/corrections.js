@@ -63,7 +63,7 @@ const Corrections=(()=>{
    const input={...r,category:category(m,r)||'',...initialFx({...r,bookFx:fx})};
    if(order){input.order=order;input.type='闲鱼到账';opts=[input.type]}
    if(transfer(r)){input.split='';input.legAmount=r.incoming?.amount}
-   const cross=!metadata&&transfer(r)&&r.incoming?.ccy!==r.ccy;
+   const cross=!batch&&!metadata&&transfer(r)&&r.incoming?.ccy!==r.ccy;
    // The amount available to replace a settlement includes that settlement itself.
    let available;
    if(batch&&payment(r)){
@@ -197,7 +197,7 @@ const Corrections=(()=>{
    if(moving){
      const dest=data.accounts.find(a=>a.n===r.target);
      check(dest&&dest!==a&&!!dest.debt===(t==='还款'),'请核对转入账户');
-     check(dest.ccy===a.ccy||form.cross&&old.incoming.ccy===dest.ccy&&a.ccy===old.ccy,'请核对转账两端币种');
+     check(dest.ccy===a.ccy||form.cross&&old.incoming.ccy===dest.ccy&&a.ccy===old.ccy||t==='转账'&&r.legCcy===dest.ccy,'请核对转账两端币种');
      fresh.legAmount=dest.ccy===a.ccy?v:L.amount(r.legAmount,dest.ccy);
      fresh.bookFx=old.ccy===a.ccy&&old.bookFx||data.rates[a.ccy];
      fresh.net=0;

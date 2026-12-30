@@ -420,12 +420,54 @@ const Reconcile=(()=>{
    else if(db.subscriptions?.length)p.skips.push('此表缺少「订阅计划」页，本次未同步订阅');
    return p;
  }
+ // Compare each editable field to the last confirmed sheet. Apply only the
+ // remote part to a detached book, then plan uploads against that same row.
+ function pullCorrections(db,raw,base,cloud,down){
+   const C=typeof module==='undefined'?Corrections:require('./corrections.js');
+   let m;
+   for(const [id,old] of base.T){
+     const next=cloud.T.get(id);
+     if(!next||eqT(old,next)||!simple(old)||!simple(next)||id.startsWith('XY-'))continue;
+     const keys=Object.keys(editable).filter(k=>old[k]!==next[k]);
+     const where='收支流水第 '+next.row+' 行 · '+next.date+' · '+(next.memo||id);
+     const opening=db.sheet14.raw[0][old.row-5][7]==='期初已计';
+     ok(raw[0][next.row-5][7]===(opening?'期初已计':'已入账')&&
+       (!opening||keys.every(k=>k==='memo'||k==='category'))&&
+       (opening||serial(next.date)>=46381)&&next.date<=L.day()&&
+       old.ccy===next.ccy&&cloud.A.get(next.account)===next.ccy&&
+       (next.ccy==='CNY'||old.bookFx&&next.bookFx&&L.round(old.bookFx,1e9)===L.round(next.bookFx,1e9))&&
+       categoryColumn(raw)===categoryColumn(db.sheet14.raw)&&
+       typeof next.category==='string'&&next.category.length<=40&&typeof next.memo==='string'&&next.memo.length<=200,
+       where+' · 请核对期初、日期、分类、账户或入账汇率');
+     m??=L.replay(db);
+     const r=m.history.find(x=>ta(x)===id);
+     ok(r&&simple(r)&&!r.order&&!r.basis&&!r.accrual&&r.ccy===next.ccy,where+' · 本机缺少匹配的普通收支');
+     const local={...txRow(r),category:r.category??old.category};
+     const change={},diff=[];
+     for(const k of keys){
+       if(local[k]===next[k])continue;
+       ok(local[k]===old[k],where+' · '+editable[k]+'两端都改过，手机为「'+local[k]+'」，表格为「'+next[k]+'」，请先核对');
+       change[k]=next[k];
+       diff.push(editable[k]+'：'+(old[k]||'空')+' → '+(next[k]||'空'));
+     }
+     if(diff.length){
+       const input={...C.makeDraft(db,m,r.id).input,...change};
+       const result=C.saveRow(db,m,r.id,input);
+       const actual={...txRow(result.changed),category:result.changed.category||''};
+       ok(eqT(actual,{...local,...change}),where+' · 更正后字段不一致，请核对');
+       db=result.data;m=result.after;
+     }
+     down.push((diff.length?'更新手机 · ':'已核对相同更正 · ')+where+(diff.length?' · '+diff.join(' · '):''));
+     base.T.set(id,next);
+   }
+   return db;
+ }
  function ledgerPlan(db,raw,decisions){
    ok(!db.demo&&db.sheet14?.v===1,'请先用个人更新包补充这份账本，演示账本不能连接');
    const cloud=parse(raw),base=parse(db.sheet14.raw);
    const remote={...cloud,F:new Map(cloud.F),sources:new Map(cloud.sources)};
    const ops=[],up=[],down=[],skips=[],conflicts=[];
-   db=L.copy(db);
+   db=pullCorrections(L.copy(db),raw,base,cloud,down);
    const review=raw[4]?reviewFriends(db,remote,base,decisions,ops,up,down,conflicts):null;
    const edited=new Set();
    const marked=new Set((db.localCorrections||[]).filter(x=>x.kind==='row').map(x=>x.id));
@@ -439,7 +481,7 @@ const Reconcile=(()=>{
      local.category=categoryColumn(raw)?r.category??old.category:old.category;
      const fields=Object.keys(editable).filter(k=>local[k]!==old[k]);
      if(!fields.length){
-       if(categoryColumn(raw)&&eqT(old,local))edited.add(r.id);
+       if(eqT(old,local))edited.add(r.id);
        continue;
      }
      const label=local.date+' · '+local.account+' · '+valueT(local)+' · '+(local.memo||local.id);
@@ -466,7 +508,7 @@ const Reconcile=(()=>{
      }else continue;
      edited.add(r.id);
    }
-   if(edited.size)db.localCorrections=db.localCorrections.filter(x=>x.kind!=='row'||!edited.has(x.id));
+   if(edited.size&&db.localCorrections)db.localCorrections=db.localCorrections.filter(x=>x.kind!=='row'||!edited.has(x.id));
    checkBase(base,cloud,review?.ack);
    const friendChoices=review?.review||[];
    if(conflicts.length)return {friendChoices,ops,up,down,skips,remaining:[],conflicts,data:db,raw,impact:null};

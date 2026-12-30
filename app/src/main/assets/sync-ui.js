@@ -88,7 +88,7 @@ const SheetUI=(()=>{
      '<div class="card"><label>Google 表格链接或文件 ID<input type="text" inputmode="url" placeholder="https://docs.google.com/spreadsheets/d/…" id="bookLink" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="2048"></label></div>'+
      btn('saveLink','保存链接并读取差异','primary full mt')+note('只支持原有账本模板。读取差异不会写表。');
    const binding=typeof SheetPort.linkHint==='function'?'<p class="hint">当前表格尾号 '+esc(SheetPort.linkHint())+'　'+btn('editLink','更换表格')+'</p>':'';
-   const info=binding+note(onlySubs?'这里只同步「订阅计划」。预计扣款不会改变余额。已经入账的支出请在「同步表格」里核对。':'支持收支、同币转账还款、闲鱼订单、权责往来、分次结算及订阅计划。外币收付需匹配表格账户，公式变更单独核对。表格中的跨币转账可以核对后导入。普通收支可更新日期、账户、金额、类型、备注和分类。发货时间、分摊和持仓留在本机。')+
+   const info=binding+note(onlySubs?'这里只同步「订阅计划」。预计扣款不会改变余额。已经入账的支出请在「同步表格」里核对。':'支持收支、同币转账还款、闲鱼订单、权责往来、分次结算及订阅计划。外币收付需匹配表格账户，公式变更单独核对。表格中的跨币转账可以核对后导入。普通收支可双向更新日期、同币种账户、金额、类型、备注和分类（V 列）。两端修改同一字段且内容不同时会停止同步。发货时间、分摊和持仓留在本机。')+
      '<details class="how"><summary>Google 授权与数据范围</summary>首次读取会请求 Google 表格读写权限，授权范围涵盖此账号的表格。SumBuddy 仅访问你绑定的表格。读取流水、往来、订单及账户资料后在本机比对，只有你确认的改动才会写入。首次读取成功后，SumBuddy 会在此设备加密记住选定的账号。截图、导入码和备份不会上传。应用不保存登录令牌。重新选择会放弃当前预览。'+btn('sheetChoose','重新选择 Google 账号','soft full mt')+'</details>';
    const retry=btn('sheetRead',ic('down')+(error||result||preview?'重新读取差异':'授权并读取差异'),'soft full mt');
    if(!preview)return top+(result?note(esc(result)):'')+(error?note(esc(error),true)+btn('sheetChoose','重新选择 Google 账号','soft full mt'):'')+info+retry;

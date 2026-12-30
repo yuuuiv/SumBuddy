@@ -487,10 +487,11 @@ function parse(s,pic=false){
  }
  if(pic){
    try{
+     if(WealthUI.incomePhoto(s))return;
      const r=Market.photo(db,s,L.day());
      if(r?.initial)return WealthUI.photo(r.initial);
      if(r){if(db.manualMarks?.[r.g])throw Error('该持仓按总市值记录，请核对市值');markPart=(db.securities||[]).findIndex((t,i)=>r.preview.updated[i]!==t);markIndex=r.g;markEntry=null;markDraft=r.preview;return goto('mark')}
-     if(page==='quotes')return toast('请选含份额代码、净值及总额的持仓截图');
+     if(page==='quotes')return toast('请选美元持仓详情或工银单日收益明细截图');
    }catch(e){return toast(e.message)}
  }
  try{const rows=Reader.parse(s,m,pic);start(rows,pic?s:'');}

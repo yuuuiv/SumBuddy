@@ -39,7 +39,7 @@ const Pricing=(()=>{
    try{
      const {data,count}=Returns.merge(db,task.raw),expected=task.expected;
      if(count)persist(task.onlyFx?data:{...data,seriesStamp:count===expected?L.day():null,seriesSymbols:task.id,historyChecked:Date.now()});
-     historyNote=task.onlyFx?'':count?'已取 '+count+' / '+expected+' 项 · 再查':'未取到历史行情 · 重试';
+     historyNote=task.onlyFx?'':count?'历史行情 '+count+'/'+expected+' 项 · 再查':'未取到历史行情 · 重试';
    }catch(_){historyNote='未能保存历史行情'}
    if(task.onlyFx&&page==='valuation')retryAt=0;
    updateView();
@@ -169,7 +169,7 @@ const Pricing=(()=>{
    <div class="spread"><b>前台自动更新</b>${btn('autoPrice',on?'已开启 · 关闭':'已关闭 · 开启')}</div>
    <p class="hint">前台美股常规交易时段约每分钟查美股，其他行情每 15 分钟检查，失败时保留原值。</p>
    ${hasData()?'':'<p class="hint">登记持仓代码和份额，或添加外币账户后即可查询。</p>'}
-   <details class="how"><summary>行情来源与隐私</summary>腾讯行情提供股票报价和基金单位净值，美股同时查询东方财富。银行理财取中银、工银官方披露。资产估值和新记账默认使用中国银行现汇卖出价。汇率历史取汇率吧记录的中行北京时间 23:00 采样。行情可能延迟，交易时段会变化。查询只使用公开代码和披露编号，不发送名称、金额、份额、流水或 Google 凭据。买卖、分红和拆股后请核对份额。</details>
+   <details class="how"><summary>行情来源与隐私</summary>腾讯行情提供股票报价和基金单位净值，美股同时查询东方财富。银行理财取中银、工银公开净值。历史行情项数表示取到历史数据的品种数。银行收益日期和金额需从截图或表格核对。资产估值和新记账默认使用中国银行现汇卖出价。汇率历史取汇率吧记录的中行北京时间 23:00 采样。行情可能延迟，交易时段会变化。查询只使用公开代码和披露编号，不发送名称、金额、份额、流水或 Google 凭据。买卖、分红和拆股后请核对份额。</details>
   </div>`;
  }
  function state(k){

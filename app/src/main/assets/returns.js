@@ -97,18 +97,37 @@ const Returns=(()=>{
  }
  function origin(d,t){return d.returnBasis?.origins?.find(x=>x.c===t.c&&x.q===t.q)}
  function validMark(x){
-   return x&&typeof x.c==='string'&&/^[A-Z0-9]{6,20}$/.test(x.c)&&rateOK(x.q)&&rateOK(x.nav)&&M.validDate(x.at)&&
-     (x.paid==null?x.payout==null:M.validDate(x.paid)&&x.paid>=x.at&&safeAmount(x.payout));
+   if(!x||typeof x.c!=='string'||!/^[A-Z0-9]{6,20}$/.test(x.c)||!rateOK(x.q))return false;
+   const reported=M.validDate(x.paid)&&safeAmount(x.payout);
+   // Daily income detail can arrive without a unit price. Never invent one.
+   if(x.at==null)return x.nav==null&&reported;
+   return M.validDate(x.at)&&rateOK(x.nav)&&(x.paid==null?x.payout==null:reported&&x.paid>=x.at);
  }
+ const byReport=(a,b)=>(a.paid||a.at).localeCompare(b.paid||b.at);
  function bankMarks(d,t){
    if(!t.wm)return [];
    const marks=(d.returnBasis?.bankMarks||[]).filter(x=>x.c===t.c&&x.q===t.q);
    const x=origin(d,t);
-   if(x?.at)marks.push(x);
-   return marks.sort((a,b)=>a.at.localeCompare(b.at));
+   if(x?.at)marks.unshift(x);
+   return marks.sort(byReport);
  }
  function latestIncome(d,t,day){
-   return bankMarks(d,t).filter(x=>x.paid&&x.paid<=day).sort((a,b)=>a.paid.localeCompare(b.paid)).at(-1);
+   return bankMarks(d,t).filter(x=>x.paid&&x.paid<=day).at(-1);
+ }
+ function mergeBankMarks(db,incoming,today){
+   // Keep earlier observations even if the current quote has since moved.
+   const key=x=>x.c+'|'+x.q+'|'+(x.paid?'income:'+x.paid:'nav:'+x.at);
+   const records=new Map((db.returnBasis?.bankMarks||[]).map(x=>[key(x),x]));
+   for(const x of incoming){
+     if(!validMark(x)||(x.paid||x.at)>today)continue;
+     const match=db.securities?.filter(t=>t.wm&&t.c===x.c&&t.q===x.q&&db.positions[t.g].ccy==='USD');
+     if(match?.length!==1||x.at&&Math.abs(x.nav/M.latest(match[0]).p-1)>.08)continue;
+     // Don't erase a confirmed NAV when importing the same daily income again.
+     const old=records.get(key(x));
+     if(old?.at&&!x.at&&old.payout===x.payout)continue;
+     records.set(key(x),x);
+   }
+   return [...records.values()].sort(byReport).slice(-1500);
  }
  function readBasis(db,input,today){
    const matched=x=>x?.date<=today&&db.accounts.some(a=>a.n===x.name&&!a.debt&&a.ccy==='CNY');
@@ -132,15 +151,7 @@ const Returns=(()=>{
      db.securities?.filter(t=>t.c===x.c&&t.q===x.q&&!!x.at===!!t.wm&&(t.wm||M.key(t).startsWith('jj'))).length===1)],x=>x.c);
    const dividends=unique([...(prior.dividends||[]),...(input.dividends||[]).filter(x=>x.date<=today&&
      db.securities?.filter(t=>t.c===x.c&&!t.wm&&db.positions[t.g].ccy===x.ccy).length===1)],x=>x.c+'|'+x.date+'|'+x.amount);
-   const records=new Map();
-   for(const x of [...prior.bankMarks||[],...input.bankMarks||[]]){
-     if(!validMark(x)||(x.paid||x.at)>today)continue;
-     const match=db.securities?.filter(t=>t.wm&&t.c===x.c&&t.q===x.q&&db.positions[t.g].ccy==='USD');
-     if(match?.length!==1||Math.abs(x.nav/M.latest(match[0]).p-1)>.08)continue;
-     const key=x.c+'|'+x.at,old=records.get(key);
-     if(!old||x.paid&&(!old.paid||x.paid>=old.paid))records.set(key,x);
-   }
-   const bankMarks=[...records.values()].sort((a,b)=>a.at.localeCompare(b.at)).slice(-1500);
+   const bankMarks=mergeBankMarks(db,input.bankMarks||[],today);
    const openings=unique((input.openings??prior.openings??[]).filter(x=>validOpening(x)&&x.date<=today),x=>x.ccy+'|'+x.date);
    const accts=new Map(db.accounts.map(a=>[a.n,a.ccy]));
    const conversions=unique((input.conversions??prior.conversions??[]).filter(x=>validConversion(x)&&x.date<=today&&
@@ -358,6 +369,6 @@ const Returns=(()=>{
    for(const g of groups)g.rows.sort((a,b)=>b.cny-a.cny);
    return {groups,options,chosen,total:L().round(groups.reduce((s,g)=>s+g.total,0))};
  }
- return {distribution,calendarStart,trimCache,origin,bankMarks,latestIncome,validate,merge,readBasis,fixing,exposure,netBase,exchange,incomes,allocation,dayAdd,span,annual};
+ return {mergeBankMarks,distribution,calendarStart,trimCache,origin,bankMarks,latestIncome,validate,merge,readBasis,fixing,exposure,netBase,exchange,incomes,allocation,dayAdd,span,annual};
 })();
 if(typeof module!=='undefined')module.exports=Returns;

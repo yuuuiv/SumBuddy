@@ -68,7 +68,7 @@ const PerformanceUI=(()=>{
    const base=opening.base;
    const annual=scope&&(partial||rows.some(x=>x.traded||x.wallet))?null:R.annual(amount,base,n);
    return {amount,annual,base,partial,count:items.length,opening,
-     estimate:opening.estimated||rows.some(x=>x.backcast||x.term||x.parts>1||x.approx||x.basis&&!x.sample)};
+     estimate:opening.estimated||rows.some(x=>x.backcast||x.term||x.navEstimate||x.approx||x.basis&&!x.sample)};
  }
  function contribution(start,end){
    const parts=days(start,end),len=parts.length;
@@ -85,7 +85,7 @@ const PerformanceUI=(()=>{
          if(x.approx)row.inferred=L.round((row.inferred||0)+x.spot);
          row.execution=L.round((row.execution||0)+x.execution);
        }
-       if(g.key==='wealth'&&x.id.startsWith('p:'))row.navDate=x.navDate||x.at;
+       if(g.key==='wealth'&&x.id.startsWith('p:'))row.navDate=x.statement?x.navDate:x.at;
        if(x.traded)row.base=null;
        row.annual=i>=3&&row.count<len?null:R.annual(row.cny,row.base,len);
      }
@@ -114,6 +114,7 @@ const PerformanceUI=(()=>{
    }
    if(key==='fx'&&g.missing.length)return g.missing.some(s=>s.includes('净额'))?'缺外币净额':'缺卖出价';
    if(key==='wealth'&&g.missing.some(x=>x.includes('存期')))return '待补定存';
+   if(key==='wealth'&&g.pending.some(x=>x.reason.startsWith('已归入')))return '见银行收益日';
    const limit=g.pending.map(x=>x.at).filter(Boolean).sort().pop();
    if(limit)return limit===state.end?'缺前值':'净值至 '+short(limit);
    if(g.missing.length)return '待补资料';
@@ -220,7 +221,7 @@ const PerformanceUI=(()=>{
      '<details class="how"><summary>估值变化和年化怎么算</summary>'+
      '<p>从账本起始月 '+firstDay+' 开始统计。更早的收盘价、净值及汇率只作期初参考，不计入变动额或年化天数。</p>'+
      '<p>全账本汇总五项。空白和横线不当作零。A 股按北京时间，美股按美东交易日。历史用未复权收盘价差乘期初股数，按已登记的买卖倒推股数。同日成交按成交价计入价差，结息单列。首次记录以前按持仓不变估算，未登记的分红和费用可能造成差额。</p>'+
-     '<p>基金按净值日计入。银行理财在两次净值间按自然日均摊，未披露的日期不外推。银行给出的当日收益优先。定存从起息日算到到期前一天。余额宝按已登记发放金额计入。以上均不增加流水。</p>'+
+     '<p>基金按净值日计入。银行理财优先按银行收益日列示。只有净值时，整段变化暂计在后一个净值日，期间不平摊。核对银行明细后替换对应的暂计金额。缺数据留空，银行明确列示的零收益保留为零。定存从起息日算到到期前一天。余额宝按已登记发放金额计入。以上均不增加流水。</p>'+
      '<p>汇率变动＝留存外币的牌价变动＋换汇成交差额。前日净额含外币现金、投资市值，扣除同币种负债。缺少盘点时，用相邻记录、已记流水和历史市值推算。点开币种可逐日核对。</p>'+
      '<p>留存部分用前日净额扣掉当天卖出的期初外币，乘两天中行现汇卖出价之差，再除以 100。卖出部分用实际到账人民币减去前日折算值。新买入用当日折算值减去实际付款。当日买卖同一笔外币，按实际收付差额计算。外币互换只在转出币种列一次。只认两端金额可核对的交易，不重复计本金。</p>'+
      '<p>每 100 单位外币的人民币牌价取自汇率吧留存的中行北京时间 23:00 采样。当天采样前用最新牌价暂估。其他外币资产的价格变动按当日卖出价折算。缺牌价不计入。</p>'+

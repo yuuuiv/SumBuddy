@@ -48,13 +48,26 @@ const WealthUI=(()=>{
  }
  document.addEventListener('input',e=>{if(page==='termEdit'&&/^term/.test(e.target.id))paint()});
  function review(){
-   const {added,skips,kept}=preview;
+   const {added,skips,kept,receipts}=preview;
+   if(receipts){
+     const items=receipts.map(x=>{
+       const t=db.securities.find(t=>t.c===x.c&&t.wm),pos=m.positions[t.g];
+       const old=Returns.latestIncome(db,t,x.paid);
+       const replace=old?.paid===x.paid&&old.payout!==x.payout;
+       return '<div class="changeLine"><strong class="wrap">'+esc(Market.name(t,pos))+'</strong>'+
+         '<small class="fund">'+esc(x.c)+' · '+esc(x.paid)+' 收益</small>'+
+         '<div class="changePrice">'+(replace?signed(old.payout,'USD')+' → ':'')+signed(x.payout,'USD')+'</div>'+
+         (x.at?'<small>净值日 '+esc(x.at)+' · '+x.nav.toFixed(6)+'</small>':'')+'</div>';
+     }).join('');
+     return head('核对银行收益')+list(items)+note('只更新本机估值。按银行收益日记录，保留较新的净值，不增加现金或流水。')+
+       rowActions('back','wealthSave','确认更新 '+receipts.length+' 项');
+   }
    const rows=added.map(({term,t,before,basis})=>{
      if(basis)return '<div class="changeLine"><strong>估值和持仓依据</strong><small class="fund">收盘参考 '+basis.closes.length+' 天 · 持仓成本 '+basis.costs.length+' 项</small>'+
        (basis.openings||[]).map(x=>'<div>'+esc(x.date+' '+x.ccy)+' 期初净额 '+money(x.q,x.ccy)+'</div>').join('')+
        (basis.conversions||[]).map(x=>'<div>'+esc(x.date)+' 换汇 '+money(x.amount,x.ccy)+' → '+money(x.received,x.to)+'</div>').join('')+
        (basis.origins||[]).map(x=>'<div>'+esc(x.c+' · '+x.start)+' · 本金 '+money(x.principal,x.at?'USD':'CNY')+(x.at?'<br>银行参考市值 '+money(x.value,'USD')+' · '+x.at:'')+'</div>').join('')+
-       (basis.bankMarks||[]).filter(x=>x.paid).map(x=>'<div>'+esc(x.c+' · 净值日 '+x.at)+'<br>'+esc(x.paid)+' 银行收益 '+signed(x.payout,'USD')+'</div>').join('')+
+       (basis.bankMarks||[]).filter(x=>x.paid).map(x=>'<div>'+esc(x.c+(x.at?' · 净值日 '+x.at:''))+'<br>'+esc(x.paid)+' 银行收益 '+signed(x.payout,'USD')+'</div>').join('')+
        (basis.dividends||[]).map(x=>'<div>'+esc(x.date+' '+x.c)+' 股息 '+money(x.amount,x.ccy)+'</div>').join('')+
        basis.interest.map(x=>'<div>'+esc(x.date+' '+x.name)+' 利息 '+money(x.amount)+'</div>').join('')+
        basis.wallet.map(x=>'<div>'+esc(x.name+' · '+x.fund)+' '+money(x.amount)+'</div>').join('')+'</div>';
@@ -98,10 +111,15 @@ const WealthUI=(()=>{
    else{preview=Wealth.fromSheet(db,JSON.parse(s));goto('wealthReview')}
    return true;
  }
+ function incomePhoto(text){
+   const result=Wealth.bankPhoto(db,text);
+   if(!result)return false;
+   preview=result;goto('wealthReview');return true;
+ }
  function photo(t){
    const data=L.validate({...db,securities:[...db.securities||[],t]});
    preview={snapshot:db,data,added:[{t,before:m.positions[t.g].value}],skips:[],kept:[],photo:true};
    goto('wealthReview');
  }
- return {canRead,termLine,tools,listPage,editor,review,act,receive,photo,back:()=>{if(page==='wealthReview')preview=null}};
+ return {canRead,termLine,tools,listPage,editor,review,act,receive,photo,incomePhoto,back:()=>{if(page==='wealthReview')preview=null}};
 })();

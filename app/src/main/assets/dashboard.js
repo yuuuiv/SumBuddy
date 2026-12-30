@@ -173,7 +173,8 @@ const Dashboard=(()=>{
    if(x.trail)return fxTrail(x);
    if(x.dividend)return '<div class="changeLine"><div class="posTop"><strong>'+esc(x.dividend)+' 股息</strong>'+delta(x.cny)+'</div><small>'+esc(x.at)+' · 到账 '+signed(x.change,x.ccy)+'</small></div>';
    if(x.statement)return '<div class="changeLine"><div class="posTop"><strong class="wrap">'+esc(PerformanceUI.itemName(x))+'</strong>'+delta(x.cny)+'</div>'+
-     '<small>'+esc(x.at)+' · 银行最新收益 '+signed(x.change,x.ccy)+'</small><div class="changePrice">'+esc(x.navDate)+' 净值 '+x.now.toFixed(6)+'</div></div>';
+     '<small>'+esc(x.at)+' · 银行日收益 '+signed(x.change,x.ccy)+'</small>'+
+     (x.navDate?'<div class="changePrice">'+esc(x.navDate)+' 净值 '+x.now.toFixed(6)+'</div>':'')+'</div>';
    if(x.income)return '<div class="changeLine"><div class="posTop"><strong class="wrap">'+esc(x.income)+'</strong>'+delta(x.cny)+'</div><small>'+esc(x.at)+' · '+(x.wallet?'按记账日列示':'证券账户结息')+' · 已含在余额</small></div>';
    if(x.range)return '<div class="changeLine"><div class="posTop"><strong class="wrap">'+esc(PerformanceUI.itemName(x))+'</strong>'+delta(x.cny)+'</div><small>'+x.count+' 日有记录'+(x.navDate?' · 净值日 '+esc(x.navDate):'')+(x.annual!=null?' · 年化 '+PerformanceUI.pct(x.annual):'')+'</small></div>';
    if(x.term)return WealthUI.termLine(x,delta(x.cny));
@@ -190,10 +191,10 @@ const Dashboard=(()=>{
     '<div class="posTop"><small class="wrap">'+(t?esc(t.c):type)+' · '+esc(quantity)+'</small>'+
     (!fx&&x.ccy!=='CNY'?'<span class="num wrap">'+signed(x.change,x.ccy)+'</span>':'')+'</div>'+
     '<div class="changePrice wrap">'+amounts+'　'+quote(x.old)+' → '+quote(x.now)+' ('+perUnit+')</div>'+
-    (x.annual!=null?'<small>当日折算年化 '+PerformanceUI.pct(x.annual)+'</small><br>':'')+
+    (x.annual!=null?'<small>'+(x.navEstimate?'净值区间年化 ':'当日折算年化 ')+PerformanceUI.pct(x.annual)+'</small><br>':'')+
     (x.traded?'<small>期初 '+localUnits(x.opening)+' 股 · 已计 '+x.traded+' 笔成交</small><br>':'')+
     (x.paid?'<small>扣除另列的银行收益 '+signed(x.paid,x.ccy)+'</small><br>':'')+
-    (x.parts>1?'<small>按 '+x.parts+' 天均摊 · 每日估算</small><br>':'')+
+    (x.navEstimate?'<small>按净值日暂计 · 待核对银行收益日</small><br>':'')+
     (fx?fxLegs(x):'')+
     '<small>'+period+esc(x.at)+(fx?(x.sample?' · 北京时间采样':' · 北京时间暂估'):'')+(type==='美股'&&x.at.length>10?' 美东':'')+(p?' · '+esc(p.bank):'')+'</small></div>';
  }
@@ -208,7 +209,7 @@ const Dashboard=(()=>{
  function section(g,current){
    const {key,label,rows,missing,pending}=g,waiting=missing.length+pending.length;
    const days=rows.filter(x=>x.term).length;
-   const basis={cn:'较昨收',fund:'单位净值',us:'美东交易日 · 较昨收',wealth:days?'含 '+days+' 笔定存日息':'理财净值和定存日息',fx:'外币净额折算'}[key];
+   const basis={cn:'较昨收',fund:'单位净值',us:'美东交易日 · 较昨收',wealth:days?'含 '+days+' 笔定存日息':rows.some(r=>r.statement)?'按银行收益日':'理财估值',fx:'外币净额折算'}[key];
    const reason=PerformanceUI.reason(g,current);
    const status=rows.length?(g.range?'已记录 '+g.count+' 天':key==='fx'?'中行现汇卖出价':basis)+
      (g.annual!=null?' · 年化 '+PerformanceUI.pct(g.annual):'')+(key==='fx'&&(g.estimate||rows.some(x=>x.approx||x.basis&&!x.sample))?' · 含估算':'')+(waiting||g.partial?' · 部分':''):basis;

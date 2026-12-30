@@ -348,6 +348,27 @@ def run(b,assets,width,tone):
     tap('assets')
     tap('quotes')
     assert '1.002000' in p.inner_text('#view') and '工银理财' in p.inner_text('#view')
+    js("""()=>{
+        window.originalBook=JSON.stringify(db);
+        window.detail='收益明细 产品明细 '+L.day()+' 产品名称 日收益 工银理财·示例美元 +0.20美元 (00ZZ0000)';
+        receive('image',detail);
+    }""")
+    snap('wealthReview','Income')
+    assert '核对银行收益' in p.inner_text('#view') and '+$0.20' in p.inner_text('#view')
+    assert js('originalBook===JSON.stringify(db)')
+    tap('back')
+    expect('quotes')
+    assert js('originalBook===JSON.stringify(db)')
+    js("receive('image',detail)")
+    tap('wealthSave')
+    expect('quotes')
+    assert js("db.returnBasis.bankMarks.length===1 && m.positions[0].value===100.2 && db.history.length===0")
+    js("receive('image',detail)")
+    expect('quotes')
+    assert js('db.returnBasis.bankMarks.length===1')
+    js("PerformanceUI.reset();goto('valuation')")
+    p.locator('[data-kind=wealth] summary').click()
+    assert '银行日收益 +$0.20' in p.inner_text('#view') and 'undefined' not in p.inner_text('#view')
     assert not errors,errors
     js("""()=>{
       Date.now=()=>Date.parse('2026-12-30T13:56:00+08:00');

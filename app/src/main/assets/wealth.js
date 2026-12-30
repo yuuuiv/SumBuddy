@@ -90,7 +90,7 @@ const Wealth=(()=>{
      if(basis){
        added.push({basis});data={...data,returnBasis:basis};
        if(data.securities)data.securities=data.securities.map(t=>{
-         const v=R.bankMarks(data,t).at(-1);
+         const v=R.bankMarks(data,t).filter(x=>x.at).sort((a,b)=>a.at.localeCompare(b.at)).at(-1);
          if(!v?.at||!t.wm||data.manualMarks?.[t.g]||v.at<=M.latest(t).at||Math.abs(v.nav/M.latest(t).p-1)>.08)return t;
          return {...t,last:{at:v.at,p:v.nav,fromSheet:true}};
        });
@@ -99,6 +99,82 @@ const Wealth=(()=>{
    if(added.length)ledger().validate(data);
    return {snapshot:db,data,added,skips,kept};
  }
- return {span,validate,setTerm,daily,deposit,fromSheet};
+ // Extract dated USD records only from a single holding or the product
+ // breakdown of a selected day. Ignore the calendar, which uses other units.
+ function bankPhoto(db,input,today=ledger().day()){
+   const s=String(input).normalize('NFKC').toUpperCase().replace(/[\s,]/g,'').replace(/[−﹣–]/g,'-').replace(/。/g,'.');
+   const detail=s.includes('产品明细')&&s.includes('日收益')&&s.includes('工银');
+   const holding=s.includes('最新收益')&&s.includes('持有份额')&&s.includes('净值');
+   if(!detail&&!holding)return null;
+   const R=typeof module==='undefined'?Returns:require('./returns.js');
+   const rows=[],all=(db.securities||[]).filter(t=>t.wm);
+   function add(t,paid,payout,at,nav){
+     if(!t||all.filter(a=>a.c===t.c).length!==1||db.positions[t.g].ccy!=='USD'||db.manualMarks?.[t.g]||
+        rows.some(x=>x.c===t.c))throw Error('请核对产品代码、币种和原持仓');
+     const first=t.purchase?.start||R.origin(db,t)?.start;
+     if(!M.validDate(paid)||paid>today||first&&(at||paid)<first||at&&at>paid||
+        !Number.isFinite(payout)||Math.abs(payout)>M.aum(t)*.08)throw Error('请核对银行收益日期和美元金额');
+     if(at){
+       const known=db.series?.[M.key(t)]?.find(x=>x[0]===at)?.[1];
+       if(known!=null&&known!==nav||M.latest(t).at===at&&M.latest(t).p!==nav||
+          Math.abs(nav/M.latest(t).p-1)>.08)throw Error('截图净值与已有报价不符，请核对');
+     }
+     rows.push({c:t.c,q:t.q,...(at?{at,nav}:{}),paid,payout});
+   }
+   const iso=(y,m,d)=>y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0');
+   if(detail){
+     const parts=s.split('产品明细'),date=parts[1].match(/^(20\d{2})[-./](\d{1,2})[-./](\d{2})/);
+     if(parts.length!==2||!date)throw Error('请选含完整产品明细日期的单日收益截图');
+     const paid=iso(...date.slice(1));
+     const text=parts[1].split('日收益').at(-1);
+     const products=text.split('工银').slice(1);
+     if(!products.length||products.length>20)throw Error('请选含产品代码和美元日收益的完整明细');
+     for(const row of products){
+       // Amount and code can wrap in either order, but must be on the same product.
+       const codes=[...row.matchAll(/\(([A-Z0-9]{6,20})\)/g)];
+       const values=[...row.matchAll(/([+-]?\d{1,9}\.\d{2})(?:美元|USD)/g)];
+       if(codes.length!==1||values.length!==1||+values[0][1]&&!/^[+-]/.test(values[0][1]))
+         throw Error('请核对每笔产品代码、美元日收益及正负号');
+       const t=all.find(x=>x.c===codes[0][1]&&(x.icbc||x.disclosure));
+       add(t,paid,+values[0][1]);
+     }
+   }else{
+     const found=all.filter(t=>s.includes(t.c));
+     if(!found.length)return null; // Keep the existing first-time ICBC import.
+     const t=found[0],ic=!!(t.icbc||t.disclosure);
+     const q=s.match(/持有份额(?:\(份\))?(\d{1,10}\.\d{2})(?!\d)/);
+     const total=s.match(ic?/总金额\(美元\)(\d{1,10}\.\d\d)(?!\d)/:/参考市值(\d{1,10}\.\d\d)(?!\d)/);
+     const price=s.match(/(?:最新)?净值\((\d{1,2})[./-](\d{1,2})\)(\d{1,3}\.\d{4,8})(?!\d)/);
+     const stamp=s.match(ic?/业绩周期.{8,16}[-—](20\d\d)[.-](\d\d)[.-](\d\d)/:/(20\d\d)[/.-](\d\d)[/.-](\d\d)单位净值/);
+     const gain=s.match(/最新收益\((\d{1,2})[-./](\d{1,2})\)/);
+     if(found.length!==1||!q||+q[1]!==t.q||!price||!total||!stamp||!gain||
+        !ic&&!s.includes('美元')||ledger().round(+price[3]*t.q)!==+total[1])
+       throw Error('请选含完整日期、净值、份额和市值的美元持仓截图');
+     const at=iso(...stamp.slice(1)),md=iso(stamp[1],gain[1],gain[2]);
+     const paid=iso(+stamp[1]+(md<at?1:0),gain[1],gain[2]);
+     const values=s.slice(gain.index+gain[0].length).split('持有份额')[0]
+       .replace(/\(\d{1,2}[-./]\d{1,2}\)/g,'').match(/[+-]?\d{1,10}\.\d{2}/g);
+     if(!M.validDate(at)||at!==iso(stamp[1],price[1],price[2])||R.span(at,paid)>62||
+        !values||values.length<2||+values[0]&&!/^[+-]/.test(values[0]))
+       throw Error('请核对净值日期、最新收益日期及正负号');
+     add(t,paid,+values[0],at,+price[3]);
+   }
+   const changes=rows.filter(x=>{
+     const t=all.find(t=>t.c===x.c),prior=R.latestIncome(db,t,x.paid);
+     return !prior||prior.paid!==x.paid||prior.payout!==x.payout||x.at&&(!prior.at||prior.at!==x.at||prior.nav!==x.nav);
+   });
+   if(!changes.length)throw Error('已记录这次银行收益，无需重复导入');
+   const prior=db.returnBasis||{interest:[],wallet:[],costs:[],closes:[]};
+   const bankMarks=R.mergeBankMarks(db,changes,today);
+   if(!changes.every(x=>bankMarks.some(y=>y.c===x.c&&y.q===x.q&&y.paid===x.paid&&y.payout===x.payout)))
+     throw Error('请核对银行收益与持仓');
+   const securities=db.securities.map(t=>{
+     const x=changes.find(r=>r.c===t.c&&t.wm);
+     return x?.at&&x.at>M.latest(t).at?{...t,last:{at:x.at,p:x.nav}}:t;
+   });
+   const data=ledger().validate({...db,securities,returnBasis:{...prior,bankMarks}});
+   return {snapshot:db,data,added:changes,receipts:changes};
+ }
+ return {span,validate,setTerm,daily,deposit,fromSheet,bankPhoto};
 })();
 if(typeof module!=='undefined')module.exports=Wealth;

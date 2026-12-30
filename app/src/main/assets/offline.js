@@ -243,7 +243,7 @@ const LocalUI=(()=>{
    return head('估值与汇率')+Pricing.panel()+Dashboard.movement()+
      title('持仓',btn('local-holding',ic('plus')+'登记持仓'))+
      (rows.length?list(rows.join('')):empty('还没有登记投资持仓'))+
-     ((db.securities||[]).some(t=>t.wm&&!db.manualMarks?.[t.g])||db.positions?.some(p=>/^工银理财/.test(p.product))?btn('pic',ic('img')+'从持仓截图核对净值','soft full mt'):'')+
+     ((db.securities||[]).some(t=>t.wm&&!db.manualMarks?.[t.g])||db.positions?.some(p=>/^工银理财/.test(p.product))?btn('pic',ic('img')+'从截图核对净值和收益','soft full mt'):'')+
      title('汇率','<small>每 1 单位折合人民币</small>')+
      (currency.length?list(currency.map(c=>action('local-fx',ccyNames[c]+' · '+c,
        '统一折算 '+localUnits(Market.activeFX(db,{ccy:c}))+' 元'+Pricing.fxLine(c),c)).join('')):empty('添加外币账户或持仓后，可在这里调整汇率'));

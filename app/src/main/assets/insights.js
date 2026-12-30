@@ -76,12 +76,13 @@ const Insights=(()=>{
        // A bank can confirm at the subscription NAV, then publish a
        // different end-of-day NAV. Keep the cost separate from that mark.
        for(const [at,now] of points)if(!start||at>start||t.wm&&at===start)byDate.set(at,{at,now,archive:true});
-       for(const x of R.bankMarks(d,t)){
-         const old=byDate.get(x.at);
-         if(!x.paid&&old)continue;
-         byDate.set(x.at,{at:x.at,now:x.nav,statement:x.paid?x:null});
+       const marks=R.bankMarks(d,t);
+       for(const x of marks){
+         if(!x.at||byDate.has(x.at)&&!x.paid)continue;
+         byDate.set(x.at,{...byDate.get(x.at),at:x.at,now:x.nav});
        }
        rows=[...byDate.values()].filter(v=>!start||v.at>=start);
+       if(t.wm)map.set(id+'@',bankSchedule(t,rows.sort((a,b)=>b.at.localeCompare(a.at)),marks));
      }else{
        const byDate=new Map(rows.filter(x=>x.close&&x.at.slice(0,10)>=startDay).map(x=>[x.at.slice(0,10),x]));
        for(let i=1;i<points.length;i++){
@@ -124,45 +125,92 @@ const Insights=(()=>{
  }
  function mainland(d,day){return day<R.calendarStart(d)?null:stocks(d,day,'A 股',history(d),(_,x)=>ledger().round(x))}
  const W=typeof module==='undefined'?Wealth:require('./wealth.js');
- function nav(d,t,day,quotes,convert,group){
-   const id=assetId(t),ccy=d.positions[t.g].ccy,all=quotes.get(id)||[];
-   // A new disclosure can split an earlier multi-day interval. Use each
-   // adjacent pair once, including a confirmed opening if the bank supplied it.
-   const points=all;
-   const origin=points.find(x=>x.statement?.paid===day)?.statement;
-   if(origin){
-     const change=origin.payout;
-     group.rows.push({id,ccy,statement:true,at:day,navDate:origin.at,q:t.q,now:origin.nav,
-       old:origin.nav-change/t.q,change,cny:convert(ccy,change,null)});
+ // NAV observations and the bank's dated income are different time series.
+ // Rebuild this index on each history refresh so delayed disclosures replace
+ // estimates. Never mutate the ledger or deposit any of these amounts as cash.
+ function bankSchedule(t,points,marks){
+   const reported=new Map(),moves=new Map(),used=new Map();
+   for(const x of marks)if(x.paid)reported.set(x.paid,x);
+   for(let i=0;i<points.length;i++){
+     const p=points[i],prev=points[i+1],pair=prev&&(!p.from||prev.at>=p.from);
+     const from=pair?prev.at:p.from,old=pair?prev.now:p.old;
+     if(!from||from>=p.at||!(old>0))continue;
+     const change=fine((p.now-old)*t.q);
+     moves.set(p.at,{at:p.at,from,old,now:p.now,change});
+   }
+   // Reserve dated pairs before matching income-only detail. An explicit
+   // zero on a stale NAV never consumes the previous price change.
+   const entries=[...reported.values()].sort((a,b)=>Number(!!b.at)-Number(!!a.at));
+   for(const x of entries){
+     if(!x.payout)continue;
+     let hit;
+     if(x.at){
+       const m=moves.get(x.at);
+       if(!m||used.has(m.at))continue;
+       // If the bank reported a multi-day move before intermediate NAVs
+       // arrived, the sum of the adjacent intervals still matches once.
+       const covered=[m];
+       let sum=m.change;
+       while(Math.abs(sum-x.payout)>.010001&&covered.length<31){
+         const prev=moves.get(covered.at(-1).from);
+         if(!prev||used.has(prev.at)||Math.sign(prev.change)!==Math.sign(x.payout)||
+            Math.abs(sum)>=Math.abs(x.payout))break;
+         covered.push(prev);sum+=prev.change;
+       }
+       if(Math.abs(sum-x.payout)<=.010001){
+         for(const part of covered)used.set(part.at,x.paid);
+         hit={...m,old:covered.at(-1).old,from:covered.at(-1).from};
+       }else if(Math.sign(m.change)===Math.sign(x.payout)){
+         // A gap can also include other changes. Only the unexplained
+         // remainder may appear as an estimate, never the full difference.
+         if(Math.abs(m.change)>Math.abs(x.payout)){
+           m.change=fine(m.change-x.payout);m.paid=x.payout;
+         }else used.set(m.at,x.paid);
+       }
+     }else{
+       // Income detail has no NAV date. Match by product and rounded
+       // amount, never by a fixed T+1 offset or the phone's fetch time.
+       hit=[...moves.values()].find(m=>m.at<=x.paid&&R.span(m.at,x.paid)<=14&&
+         !used.has(m.at)&&ledger().round(m.change)===x.payout);
+       if(hit)used.set(hit.at,x.paid);
+     }
+     if(hit)reported.set(x.paid,{...x,old:hit.old});
+   }
+   return {reported,moves,used};
+ }
+ function bankDay(t,day,quotes,convert,group,id,ccy,points){
+   const {reported,moves,used}=quotes.get(id+'@');
+   const report=reported.get(day),move=moves.get(day),assigned=used.get(day);
+   const q=t.q,prior=points.find(x=>x.at<=day);
+   const pending=reason=>group.pending.push({id,t,at:prior?.at,p:prior?.now,reason});
+   if(report){
+     const change=report.payout;
+     group.rows.push({id,ccy,statement:true,at:day,navDate:report.at,q,now:report.nav,
+       old:report.old??report.nav??prior?.now,change,cny:convert(ccy,change)});
+     if(move&&!assigned&&move.change)group.missing.push(t.n+' · 另有净值变动 '+ledger().round(move.change)+' '+ccy+'，收益日待核对');
      return;
    }
-   let i=0;
-   while(i<points.length&&points[i].at>=day)i++;
-   const now=points[i-1],prior=now&&points[i];
-   // An explicitly dated bank payout takes precedence over interpolating
-   // the same NAV increase across the preceding interval.
-   if(now?.statement?.payout&&prior&&Math.abs((now.now-prior.now)*t.q-now.statement.payout)<.015){
-     const mark=day===now.at?now:prior;
-     group.pending.push({id,t,at:mark.at,p:mark.now,reason:'已归入 '+now.statement.paid.slice(5)+' 银行收益'});return;
-   }
+   if(assigned)return pending('已归入 '+assigned.slice(5)+' 银行收益');
+   if(!move)return pending(prior?.at===day?'缺上期净值':'待披露');
+   group.rows.push({id,q,ccy,...move,navEstimate:true,cny:convert(ccy,move.change)});
+ }
+ function nav(d,t,day,quotes,convert,group){
+   const id=assetId(t),ccy=d.positions[t.g].ccy,points=quotes.get(id)||[];
+   if(t.wm)return bankDay(t,day,quotes,convert,group,id,ccy,points);
+   const now=points.find(x=>x.at===day),prior=points.find(x=>x.at<day);
    const split=prior&&(!now?.from||prior.at>=now.from);
    const from=split?prior.at:now?.from,old=split?prior.now:now?.old;
-   const days=from?W.span(from,now.at):0;
+   const days=from&&now?W.span(from,now.at):0;
    const oneSession=days===1||days===3&&new Date(now.at).getUTCDay()===1||
      now?.archive&&prior?.archive&&days<=16;
-   if(!days||from>=day||!t.wm&&(day!==now.at||!oneSession)){
-     const previous=points.find(x=>x.at<=day);
+   if(!days||from>=day||!oneSession){
+     const previous=now||prior;
      group.pending.push({id,t,at:previous?.at,p:previous?.now,
-       reason:!t.wm&&now?.at===day&&days>1?'缺前一交易日净值':previous?.at===day?'缺上期净值':'待披露'});
+       reason:days>1?'缺前一交易日净值':now?'缺上期净值':'待披露'});
      return;
    }
-   // A later NAV can span days already settled by a statement, including
-   // an explicit zero. Only distribute over the remaining calendar days.
-   const settled=t.wm?new Set(points.map(x=>x.statement?.paid).filter(d=>d>from&&d<=now.at)).size:0;
-   const q=now.q??t.q,parts=t.wm?days-settled:1;
-   const paid=now.statement?.payout||0;
-   const change=fine(((now.now-old)*q-paid)/parts);
-   group.rows.push({id,q,ccy,old,now:now.now,at:now.at,from,paid,parts,backcast:!t.purchase&&day<t.d.slice(0,10),change,cny:convert(ccy,change,parts===1?now:null)});
+   const q=now.q??t.q,change=fine((now.now-old)*q);
+   group.rows.push({id,q,ccy,old,now:now.now,at:now.at,from,backcast:!t.purchase&&day<t.d.slice(0,10),change,cny:convert(ccy,change,now)});
  }
  function snapshot(d,day,live,quotes=history(d)){
    if(day<R.calendarStart(d))return null;
@@ -179,8 +227,12 @@ const Insights=(()=>{
    const [cn,fund,us,wealth,exchange]=groups;
    for(const g of [cn,us])Object.assign(g,stocks(d,day,g.label,quotes,convert));
    for(const t of d.securities||[]){
-     if(d.manualMarks?.[t.g]||!t.q||day<(t.purchase?.start||R.origin(d,t)?.start||quotes.get(assetId(t))?.at(-1)?.at||t.d.slice(0,10)))continue;
-     if(t.wm||kind(t)==='基金')nav(d,t,day,quotes,convert,t.wm?wealth:fund);
+     if(d.manualMarks?.[t.g]||!t.q||!t.wm&&kind(t)!=='基金')continue;
+     const start=t.purchase?.start||R.origin(d,t)?.start;
+     const first=quotes.get(assetId(t))?.at(-1)?.at||t.d.slice(0,10);
+     const reported=t.wm&&quotes.get(assetId(t)+'@').reported.has(day);
+     if(start?day<start:day<first&&!reported)continue;
+     nav(d,t,day,quotes,convert,t.wm?wealth:fund);
    }
    for(const [i,p] of (d.positions||[]).entries()){
      if(day<(p.firstDate||d.asof)||!d.manualMarks?.[i]&&d.securities?.some(t=>t.g===i))continue;
@@ -224,9 +276,10 @@ const Insights=(()=>{
          return false;
        }
        if(!x.income&&!x.dividend){
+         if(x.statement&&!x.old){x.annual=null;return true}
          const base=x.term?.principal??(x.old*(x.opening??x.q));
          x.base=L.round(base*rate(x.ccy));
-         x.annual=x.traded?null:R.annual(x.change,base,1);
+         x.annual=x.traded?null:R.annual(x.change,base,x.navEstimate?R.span(x.from,x.at):1);
        }
        return true;
      });
@@ -240,7 +293,7 @@ const Insights=(()=>{
      g.rows.sort((a,b)=>Math.abs(b.cny)-Math.abs(a.cny));
      g.total=L.round(g.rows.reduce((n,x)=>n+x.cny,0));
      g.base=L.round(g.rows.reduce((s,x)=>s+(x.base||0),g.cash||0));
-     g.annual=g.rows.some(r=>r.traded||r.wallet)||g.missing.length||g.pending.length?null:R.annual(g.total,g.base,1);
+     g.annual=g.rows.some(r=>r.traded||r.wallet||r.statement&&!r.old)||g.missing.length||g.pending.length?null:R.annual(g.total,g.base,1);
    }
    const rows=groups.flatMap(g=>g.rows);
    const at=b?.at||(rows.length?day:undefined);

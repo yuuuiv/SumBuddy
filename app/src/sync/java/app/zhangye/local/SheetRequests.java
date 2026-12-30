@@ -105,6 +105,37 @@ final class SheetRequests {
             return Double.compare(((Number)a).doubleValue(),((Number)b).doubleValue())==0;
         return a.equals(b);
     }
+    private static void editTx(JSONArray out,int sheet,int row,JSONArray cells,JSONArray protect,JSONObject op)throws Exception{
+        JSONObject old=op.getJSONObject("prior"),next=op.getJSONObject("next");
+        String id=op.getString("id");
+        check(id.equals(old.getString("id"))&&id.equals(next.getString("id"))&&!id.startsWith("XY-")&&
+              cells.length()>15&&id.equals(cells.getJSONObject(15).getJSONObject("userEnteredValue").getString("stringValue")));
+        check(currency(old).equals(currency(next))&&old.optDouble("bookFx",1)==next.optDouble("bookFx",1));
+        for(JSONObject t:new JSONObject[]{old,next}){
+            check(Arrays.asList("收入","支出","退款","手续费","利息").contains(t.getString("type"))&&
+                  t.optString("target").isEmpty()&&t.optString("split").isEmpty()&&t.getDouble("amount")>0);
+        }
+        String[] keys={"date","account","amount","type","memo","category"};
+        int[] cols={0,1,2,3,5,21};
+        for(int i=0;i<keys.length;i++){
+            int col=cols[i];
+            Object a=old.get(keys[i]),b=next.get(keys[i]);
+            if(equalCell(a,b))continue;
+            check(col>=5||!id.startsWith("L-"));
+            if(col==0){
+                a=java.time.LocalDate.parse(a.toString()).toEpochDay()+25569;
+                b=java.time.LocalDate.parse(b.toString()).toEpochDay()+25569;
+                check(((Long)b)>=46381);
+            }
+            writable(protect,row,col);
+            JSONObject cell=cells.optJSONObject(col);
+            if(cell==null)cell=new JSONObject();
+            JSONObject value=cell.optJSONObject("userEnteredValue");
+            check(!cell.has("chipRuns")&&!cell.has("note")&&(value==null?a.equals(""):
+                  equalCell(a,value.opt(a instanceof Number?"numberValue":"stringValue"))));
+            put(out,sheet,row,col+1,b);
+        }
+    }
     // Literal fields in a mobile-created claim. A blank is a cleared input, not
     // a formula or zero. Never replace a computed column or its formatting.
     private static Map<Integer,Object> inputs(JSONObject f)throws Exception{
@@ -243,8 +274,8 @@ final class SheetRequests {
         Map<Integer,JSONObject> nativePayments=new HashMap<>();
         for(int i=0;i<ops.length();i++){
             JSONObject op=ops.getJSONObject(i);
-            boolean memo="txMemo".equals(op.getString("kind"));
-            boolean tx=memo||op.getString("kind").equals("tx");
+            boolean txEdit="txEdit".equals(op.getString("kind"));
+            boolean tx=txEdit||op.getString("kind").equals("tx");
             check(unique.add(op.getString("id")));
             boolean edit=op.getString("kind").equals("friendEdit");
             boolean friend=edit||op.getString("kind").equals("friend");
@@ -257,7 +288,7 @@ final class SheetRequests {
             String s=tx?TX:friend?FR:XY;
             check(tx?row>=6&&row<=1205:friend?row>=(edit&&op.has("link")?6:1270)&&row<=1705:row>=5&&row<=250);
             check(targets.put(key(s,row),op)==null);
-            if(tx&&!memo&&foreign(op)&&op.getString("type").startsWith("往来")){
+            if(tx&&!txEdit&&foreign(op)&&op.getString("type").startsWith("往来")){
                 int fr=op.getInt("projectRow");
                 check(fr>=6&&fr<=1705);
                 String c=currency(op);
@@ -290,13 +321,8 @@ final class SheetRequests {
                 JSONArray rows=block.optJSONArray("rowData");
                 JSONArray cells=rows==null||rows.length()==0?null:rows.getJSONObject(0).optJSONArray("values");
                 if(cells==null)cells=new JSONArray();
-                if(tx&&kind.equals("txMemo")){
-                    writable(protect,row,5);
-                    check(cells.length()>15&&op.getString("id").equals(cells.getJSONObject(15).getJSONObject("userEnteredValue").getString("stringValue")));
-                    JSONObject cell=cells.getJSONObject(5),old=cell.optJSONObject("userEnteredValue");
-                    check(!cell.has("chipRuns")&&(old==null||old.has("stringValue"))&&
-                          op.getString("prior").equals(old==null?"":old.getString("stringValue")));
-                    put(requests,s,row,6,op.getString("memo"));
+                if(tx&&kind.equals("txEdit")){
+                    editTx(requests,s,row,cells,protect,op);
                     continue;
                 }
                 if(SUB.equals(title)){
@@ -393,6 +419,7 @@ final class SheetRequests {
                     }
                     put(requests,s,row,1,op.getInt("date"),op.getString("account"),op.getDouble("amount"),op.getString("type"),op.getString("target"),op.getString("memo"));
                     put(requests,s,row,16,op.getString("id"));
+                    if(op.has("category"))put(requests,s,row,22,op.getString("category"));
                 }else{
                     String id=op.getString("id"),status=op.getString("status");
                     check(id.matches("[0-9]{19}")&&Arrays.asList("已到账","待发货","已发货").contains(status));

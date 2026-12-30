@@ -12,7 +12,7 @@ const blank={v:1,asof:date,fxDate:date,rates:{CNY:1,JPY:.05,USD:7},accounts:acco
  const db={...blank,sheet14:R.bind(base),localCorrections:[{kind:'row',id}],
    history:[{date,id,account:cny,ccy:'CNY',amount:10,type:'支出',memo:'平台 · 旧备注',net:-10}]};
  const p=R.plan(db,base);
- assert.deepEqual(p.ops.map(o=>o.kind),['txMemo']);
+ assert.deepEqual(p.ops.map(o=>o.kind),['txEdit']);
  assert.deepEqual(p.impact.balances,[]);
  assert.throws(()=>R.finish(p,base));
  const after=L.copy(base);
@@ -29,6 +29,56 @@ const blank={v:1,asof:date,fxDate:date,rates:{CNY:1,JPY:.05,USD:7},accounts:acco
  const g={rows:[],missing:[]};
  require(src+'returns').incomes(wallet,replay,date,{},g);
  assert.equal(g.rows[0].cny,1);
+}
+{
+ const id='ZY-purchase-1',card='信用账户',base=L.copy(raw);
+ base[0][0][21]='期初分类';
+ base[3].push([card,'CNY',5,'待还']);
+ base[0].push([serial,cny,10,'支出','','午饭','','已入账',-10,0,'CNY',1,'',0,'',id]);
+ const row={date,id,account:card,ccy:'CNY',amount:13,type:'支出',memo:'平台 · 午饭',category:'餐饮'};
+ const db={...blank,accounts:[...blank.accounts,{n:card,b:5,debt:true,ccy:'CNY'}],
+   batches:[{uid:'purchase',rows:[row]}],sheet14:R.bind(base),localCorrections:[{kind:'row',id}]};
+ const p=R.plan(db,base);
+ assert.deepEqual(p.ops.map(o=>o.kind),['txEdit']);
+ assert.equal(p.impact.net,-3);
+ assert.deepEqual(p.impact.balances.map(x=>[x.name,x.next]),[[cny,9010],[card,18]]);
+ const after=L.copy(base);
+ Object.assign(after[0][1],{1:card,2:13,5:row.memo,8:-13,21:'餐饮'});
+ assert.throws(()=>R.finish(p,after),/余额/);
+ after[3][0][2]=9010;after[3][3][2]=18;
+ const done=R.finish(p,after);
+ assert.deepEqual(L.replay(done).accounts,L.replay(db).accounts);
+ assert.equal(R.plan(done,after).ops.length,0);
+ done.batches[0].rows[0].category='午餐';
+ const cat=R.plan(done,after);
+ assert.equal(cat.ops[0].next.category,'午餐');
+ assert.deepEqual(cat.impact.balances,[]);
+ assert.throws(()=>R.finish(cat,after));
+ after[0][1][21]='其他';
+ assert.throws(()=>R.plan(done,after));
+}
+{
+ const C=require(src+'corrections'),Cats=require(src+'categories'),id='ZY-edit-1';
+ const start=L.copy(raw);
+ start[0][0][21]='期初分类';
+ start[3].push(['新账户','CNY',100]);
+ const b={...blank,accounts:[...blank.accounts,{n:'新账户',ccy:'CNY',b:100}],sheet14:R.bind(start)};
+ const entry={date,account:cny,amount:10,type:'支出',category:'餐饮',memo:'午餐'};
+ b.batches=[L.preview(b,[entry],'edit').batch];
+ const first=R.plan(b,start);
+ assert.equal(first.ops[0].category,'餐饮');
+ const sheet=L.copy(start);
+ sheet[3][0][2]=8990;
+ sheet[0].push([serial,cny,10,'支出','','午餐','','已入账',-10,0,'CNY',1,'',0,'',id]);
+ sheet[0][1][21]='餐饮';
+ const saved=R.finish(first,sheet),m=L.replay(saved);
+ const corrected=C.saveRow(saved,m,id,{...C.makeDraft(saved,m,id).input,amount:'12',account:'新账户'}).data;
+ const changed=Cats.revise(corrected,L.replay(corrected).history,[{id,category:'购物'}]);
+ const update=R.plan(changed,sheet);
+ assert.equal(update.ops.length,1);
+ assert.equal(update.ops[0].next.category,'购物');
+ assert.deepEqual(update.impact.balances.map(x=>x.next),[9000,88]);
+ assert.equal(update.impact.net,-2);
 }
 const history=[{id:'sample-1',date,account:cny,amount:204,type:'转账',target:jpy,net:0,ccy:'CNY'},{id:'sample-2',date,account:jpy,amount:4000,type:'转账',target:usd,net:0,ccy:'JPY'}];
 const legs=[4200,28.6];

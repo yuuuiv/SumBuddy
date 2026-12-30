@@ -37,10 +37,23 @@ public final class SheetRequestsTest {
         JSONArray row=f.getJSONArray("sheets").getJSONObject(0).getJSONArray("data").getJSONObject(0)
             .getJSONArray("rowData").getJSONObject(0).getJSONArray("values");
         row.put(new JSONObject().put("userEnteredValue",new JSONObject().put("stringValue","ZY-demo")));
-        JSONArray memo=new JSONArray().put(new JSONObject().put("kind","txMemo").put("row",39)
-            .put("id","ZY-demo").put("prior","").put("memo","=literal"));
+        JSONObject prior=new JSONObject().put("id","ZY-demo").put("ccy","CNY").put("date","2026-12-29")
+            .put("amount",10).put("account","钱包").put("type","支出").put("category","").put("memo","");
+        JSONObject next=new JSONObject(prior.toString()).put("memo","=literal");
+        JSONArray memo=new JSONArray().put(new JSONObject().put("kind","txEdit").put("row",39)
+            .put("id","ZY-demo").put("prior",prior).put("next",next));
         JSONArray updates=SheetRequests.prepare(q->f,memo);
         if(updates.length()!=1||updates.getJSONObject(0).getJSONObject("updateCells").getJSONObject("start").getInt("columnIndex")!=5)throw new AssertionError();
+        row.getJSONObject(1).put("userEnteredValue",new JSONObject().put("stringValue","钱包"));
+        row.getJSONObject(2).put("userEnteredValue",new JSONObject().put("numberValue",10));
+        next.put("account","卡").put("amount",13).put("category","餐饮");
+        JSONArray edits=SheetRequests.prepare(q->f,memo);
+        int[] expected={1,2,5,21};
+        if(edits.length()!=4)throw new AssertionError();
+        for(int i=0;i<4;i++)if(edits.getJSONObject(i).getJSONObject("updateCells").getJSONObject("start").getInt("columnIndex")!=expected[i])throw new AssertionError();
+        row.getJSONObject(2).getJSONObject("userEnteredValue").put("numberValue",12);
+        refused(memo,f);
+        row.getJSONObject(2).getJSONObject("userEnteredValue").put("numberValue",10);
         row.getJSONObject(5).put("userEnteredValue",new JSONObject().put("formulaValue","=1"));
         refused(memo,f);
         JSONObject t=new JSONObject().put("kind","tx").put("row",39).put("id","XY-"+id).put("amount",19.88).put("date",46384)

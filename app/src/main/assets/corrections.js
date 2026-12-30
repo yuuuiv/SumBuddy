@@ -88,7 +88,7 @@ const Corrections=(()=>{
    });
    const before=L.totals(m),totals=L.totals(after);
    const impacts=['due','owed','orders','net'].map((k,i)=>[['朋友应收','朋友应付','闲鱼待收','净资产'][i],before[k],totals[k],'CNY']).filter(([,a,b])=>a!==b);
-   if(localOnly)warnings.push('已关联原表，本次只更正手机账本，不覆盖原表。');
+   if(localOnly)warnings.push('本次先更正手机账本。请在「同步表格」核对可同步的字段并确认写入。');
    return {snapshot:d,data,after,balances:[...balances,...impacts],warnings:[...new Set(warnings)]};
  }
  function touch(data,kind,id,linked){

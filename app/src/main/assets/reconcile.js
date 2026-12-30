@@ -7,7 +7,10 @@ const Reconcile=(()=>{
  const ok=(v,msg)=>{if(!v)throw Error(msg)};
  const ta=o=>o.sheetId||o.id;
  const same=(a,b,keys)=>keys.every(k=>(a[k]??'')===(b[k]??''));
- const eqT=(a,b)=>same(a,b,['date','account','amount','type','memo','target','split','ccy'])&&
+ const simple=t=>['支出','收入','退款','利息','手续费'].includes(t.type)&&!t.target&&!t.split;
+ const categoryColumn=raw=>['期初分类','分类','账单分类'].includes(raw[0][0][21]);
+ const editable={date:'日期',account:'付款账户',amount:'原币金额',type:'类型',memo:'备注',category:'分类'};
+ const eqT=(a,b)=>same(a,b,['date','account','amount','type','memo','target','split','ccy','category'])&&
    (a.ccy==='CNY'||!a.bookFx||!b.bookFx||L.round(a.bookFx,1e9)===L.round(b.bookFx,1e9));
  const closeT=(a,b)=>same(a,b,['date','account','amount','type','target']);
  const eqO=(a,b)=>same(a,b,['title','gross','qty','tier']);
@@ -295,7 +298,7 @@ const Reconcile=(()=>{
      const id=r[15];lastT=i+5;
      ok(typeof id==='string'&&id.trim()&&!T.has(id),'流水第 '+lastT+' 行编号为空或重复');
      ok(['期初已计','已入账'].includes(r[7])&&Number.isFinite(r[0])&&Number.isFinite(r[2]),'流水第 '+lastT+' 行尚未正确入账');
-     T.set(id,{id,row:lastT,date:day(r[0]),account:r[1],amount:r[2],type:r[3],target:pick(r,4),memo:pick(r,5),split:pick(r,6),ccy:r[10],...(r[10]!=='CNY'&&r[11]>0?{bookFx:r[11]}:{}),posted:['转账','还款'].includes(r[3])?[r[8],r[9]]:null});
+     T.set(id,{id,row:lastT,date:day(r[0]),account:r[1],amount:r[2],type:r[3],target:pick(r,4),memo:pick(r,5),category:categoryColumn(raw)?pick(r,21):'',split:pick(r,6),ccy:r[10],...(r[10]!=='CNY'&&r[11]>0?{bookFx:r[11]}:{}),posted:['转账','还款'].includes(r[3])?[r[8],r[9]]:null});
    }
    for(let i=1;i<orders.length;i++){
      const r=orders[i];if(!r.some((x,j)=>![1,4,10,11].includes(j)&&x!==''&&x!=null))continue;
@@ -322,7 +325,7 @@ const Reconcile=(()=>{
    const baseline=[raw[0],raw[1],raw[2],raw[3].map(x=>x.slice(0,2))];
    if(raw[4])baseline[4]=raw[4].map((r,i)=>i===0||r[24]||r[17]?r:[]);
    if(raw[5])baseline[5]=raw[5];
-   return {v:1,raw:baseline};
+   return {v:1,raw:L.copy(baseline)};
  }
  function checkBase(old,remote,reviewed=new Set()){
    for(const [key,f] of old.F){
@@ -355,7 +358,16 @@ const Reconcile=(()=>{
      movements.set(name,L.round((movements.get(name)||0)+delta));
    }
    for(const op of ops){
-     if(op.kind==='sub'||op.kind==='txMemo')continue;
+     if(op.kind==='sub')continue;
+     if(op.kind==='txEdit'){
+       for(const [t,sign] of [[op.prior,-1],[op.next,1]]){
+         const inc=sign*(L.positive.includes(t.type)?1:-1)*t.amount;
+         if(op.prior.account!==op.next.account||op.prior.amount!==op.next.amount||op.prior.type!==op.next.type)
+           move(t.account,inc,t.ccy);
+         net+=L.round(inc*(t.bookFx||1));
+       }
+       continue;
+     }
      if(op.kind==='friendEdit'){
        const prev=op.prior;
        receivable+=Math.max(0,valueF(op))-Math.max(0,valueF(prev));
@@ -416,26 +428,43 @@ const Reconcile=(()=>{
    db=L.copy(db);
    const review=raw[4]?reviewFriends(db,remote,base,decisions,ops,up,down,conflicts):null;
    const edited=new Set();
-   const history=new Map(L.replay(db).history.map(r=>[r.id,r]));
-   for(const mark of db.localCorrections||[]){
-     if(mark.kind!=='row')continue;
-     const r=history.get(mark.id);
-     if(!r||r.basis||!['收入','支出','退款','利息','手续费'].includes(r.type))continue;
+   const marked=new Set((db.localCorrections||[]).filter(x=>x.kind==='row').map(x=>x.id));
+   for(const x of db.categoryEdits||[])marked.add(x.id);
+   for(const r of L.replay(db).history){
+     if(r.basis||!simple(r)||r.order||r.accrual)continue;
      const local=txRow(r),old=base.T.get(local.id),current=cloud.T.get(local.id);
-     if(!old||!current||old.split||old.target||local.id.startsWith('XY-'))continue;
-     if(!eqT({...old,memo:local.memo},local)){
-       skips.push(textT(local)+' · 日期、账户、金额或类型等字段不同，请手动核对');
+     if(!old||!current||!simple(old)||local.id.startsWith('XY-'))continue;
+     const opening=local.id.startsWith('L-');
+     if(!marked.has(r.id)&&!local.id.startsWith('ZY-'))continue;
+     local.category=categoryColumn(raw)?r.category??old.category:old.category;
+     const fields=Object.keys(editable).filter(k=>local[k]!==old[k]);
+     if(!fields.length){
+       if(categoryColumn(raw)&&eqT(old,local))edited.add(r.id);
        continue;
      }
-     if(local.memo===old.memo)continue;
+     const label=local.date+' · '+local.account+' · '+valueT(local)+' · '+(local.memo||local.id);
+     const account=db.accounts.find(a=>a.n===local.account);
+     if(!marked.has(r.id)&&fields.some(k=>k!=='category')){
+       skips.push(label+' · 缺少更正记录，请重新核对后编辑');continue;
+     }
+     if(!eqT({...old,...Object.fromEntries(fields.map(k=>[k,local[k]]))},local)||
+        (opening&&fields.some(k=>!['memo','category'].includes(k)))||
+        (!opening&&(serial(local.date)<46381||local.date>L.day()||raw[0][current.row-5][7]!=='已入账'))||
+        !account||cloud.A.get(local.account)!==local.ccy||local.ccy!==old.ccy||
+        (account.debt&&!['支出','手续费','退款'].includes(local.type))||
+        (local.ccy!=='CNY'&&(!old.bookFx||!local.bookFx))){
+       skips.push(label+' · '+fields.map(k=>editable[k]).join('、')+'有变化，期初或账户、汇率条件不符，请核对');
+       continue;
+     }
      if(eqT(current,local)){
-       old.memo=current.memo;
-       down.push('已核对相同备注 · '+textT(local));
+       Object.assign(old,local);
+       down.push('已核对相同更正 · '+label);
      }else if(eqT(current,old)){
-       ops.push({kind:'txMemo',id:local.id,row:current.row,prior:old.memo,memo:local.memo});
-       up.push('仅更新备注 · 收支流水 F'+current.row+' · '+local.date+' · '+local.account+' · '+valueT(local)+' · '+old.memo+' → '+local.memo);
+       ops.push({kind:'txEdit',id:local.id,row:current.row,prior:current,next:local});
+       up.push('更新收支流水第 '+current.row+' 行 · '+label+' · '+fields.map(k=>
+         editable[k]+'：'+(old[k]||'空')+' → '+(local[k]||'空')).join(' · '));
      }else continue;
-     edited.add(mark.id);
+     edited.add(r.id);
    }
    if(edited.size)db.localCorrections=db.localCorrections.filter(x=>x.kind!=='row'||!edited.has(x.id));
    checkBase(base,cloud,review?.ack);
@@ -452,6 +481,10 @@ const Reconcile=(()=>{
    const fx=raw[4]?prepareFriends(db,d,remote,base,ops,up,down,conflicts,review):null;
    const mapTx=fx?.mapTx||txRow;
    const byid=new Map(m.history.filter(x=>!x.basis).map(x=>mapTx(x)).map(t=>[t.id,t]));
+   if(categoryColumn(raw))for(const r of m.history){
+     const t=byid.get(ta(r));
+     if(t&&simple(t))t.category=r.category||'';
+   }
    const local=new Map(m.orders.map(x=>[x.id,x]));
    const mobile=new Map(db.orders.map(o=>[o.id,o]));
    const a=new Map(d.accounts.map(x=>[x.n,x]));
@@ -585,7 +618,8 @@ const Reconcile=(()=>{
        ops.push(online?{...changed,kind:'change',row:online.row,was:online.status}:{...changed,kind:'new',row:++or});
        up.push(textO(changed));
      }
-     ops.push({...t,kind:'tx',date:serial(t.date),row:++tr});up.push(textT(t));
+     if(simple(t)&&categoryColumn(raw)&&b.category)t.category=b.category;
+     ops.push({...t,kind:'tx',date:serial(t.date),row:++tr});up.push(textT(t)+(t.category?' · 分类 '+t.category:''));
    }
    if(tr>1205||or>250||ops.length>80)conflicts.push('超出表格容量或单次 80 项限制，请先核对原表');
    const remaining=fx&&!conflicts.length?verifyFriends(d,fx.refs,ops,conflicts,review.apart,cloud):[];
@@ -609,14 +643,14 @@ const Reconcile=(()=>{
      ok(prev&&prev.row===op.row&&eqF(prev,op.prior)&&!prev.paid&&prev.id===op.id&&
        (prev.key===op.key||!remote.F.has(prev.key)),'原往来核对失败 · '+op.title);
    }
-   for(const op of p.ops.filter(x=>x.kind==='txMemo')){
+   for(const op of p.ops.filter(x=>x.kind==='txEdit')){
      const old=original.T.get(op.id);
-     ok(old&&old.row===op.row&&old.memo===op.prior&&remote.T.get(op.id)?.row===op.row,'流水位置变化');
-     old.memo=op.memo;
+     ok(old&&old.row===op.row&&eqT(old,op.prior)&&remote.T.get(op.id)?.row===op.row,'流水位置变化');
+     Object.assign(old,op.next);
    }
    checkBase(original,remote,new Set(edits.map(x=>x.prior.key)));
    for(const op of p.ops){
-     if(op.kind==='sub'||op.kind==='txMemo')continue;
+     if(op.kind==='sub'||op.kind==='txEdit')continue;
      if(op.kind==='friend'||op.kind==='friendEdit'){
        const f=remote.F.get(op.key);
        ok(f&&eqF(op,f)&&op.row===f.row,'往来回读不符 · '+op.title);

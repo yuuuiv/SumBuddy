@@ -14,6 +14,13 @@ const PerformanceUI=(()=>{
  let state,source,prices,today,firstDay,cache=new Map(),cash=false,selected='';
  const since=d=>d<firstDay?firstDay:d;
  function reset(){state={day:L.day(),start:L.day(),end:L.day(),month:mon(L.day()),preset:0,tab:0,rate:false,scope:0}}
+ function prepare(){
+   firstDay=R.calendarStart(db);
+   if(source!==db||today!==L.day()){
+     if(today&&today!==L.day())reset();
+     source=db;today=L.day();prices=I.history(db);cache.clear();
+   }
+ }
  function entry(day){
    if(day<firstDay||day>today)return null;
    if(!cache.has(day))cache.set(day,I.snapshot(db,day,m,prices));
@@ -23,6 +30,24 @@ const PerformanceUI=(()=>{
    const a=[];
    for(let d=since(start);d<=cap(end);d=R.dayAdd(d,1))a.push(entry(d));
    return a;
+ }
+ function flows(f,query=''){
+   const result=Period.run(Period.project(db,m,basisMode),db.history.length,f,query);
+   if(query.trim()||['account','category','type','min','max','origin','ccy'].some(k=>f[k])||
+     f.flow&&!['收入','支出'].includes(f.flow))return result;
+   prepare();
+   const start=since(f.start||firstDay),end=cap(f.end||today);
+   return start>end?result:I.includeChanges(result,days(start,end),f.flow);
+ }
+ function changeLine(x){
+   if(!x)return '';
+   return '<span class="flowChanges"><small>含估值'+(x.partial?'（部分）':'')+'</small><span class="num positive">'+signed(x.inc)+'</span><span class="num negative">'+signed(-x.out)+'</span></span>';
+ }
+ function changeDetails(x){
+   if(!x)return '';
+   return '<details class="changeDetails"><summary>'+changeLine(x)+'</summary>'+
+     x.items.map(g=>'<div class="flowChanges"><span>'+esc(g.label)+'</span><span class="num positive">'+signed(g.inc)+'</span><span class="num negative">'+signed(-g.out)+'</span></div>').join('')+
+     '<p class="hint">按每天五类分别统计，正数计入收入，负数计入支出。共 '+x.count+' 天有估值记录。估值不生成流水，已计利息只算一次。</p></details>';
  }
  function aggregate(start,end,scope=state.scope){
    start=since(start);end=cap(end);
@@ -39,10 +64,11 @@ const PerformanceUI=(()=>{
      return (g.rows.length||scope>=4)&&missing(g);
    }):items.some(x=>x.groups.some(missing));
    const partial=incomplete||!scope&&items.length<n||R.span(start,first.day||start)>6||R.span(items.at(-1).day||end,end)>6;
-   const base=scope?first.base:parts[0].base;
-   const annual=(!scope&&items.length!==n||scope&&partial||rows.some(x=>x.traded||scope&&x.wallet))?
-     null:R.annual(amount,base,n);
-   return {amount,annual,base,partial,count:items.length,estimate:rows.some(x=>x.backcast||x.term||x.parts>1||x.approx||x.basis&&!x.sample)};
+   const opening=scope?{base:first.base}:I.opening(db,m,start,today,entry);
+   const base=opening.base;
+   const annual=scope&&(partial||rows.some(x=>x.traded||x.wallet))?null:R.annual(amount,base,n);
+   return {amount,annual,base,partial,count:items.length,opening,
+     estimate:opening.estimated||rows.some(x=>x.backcast||x.term||x.parts>1||x.approx||x.basis&&!x.sample)};
  }
  function contribution(start,end){
    const parts=days(start,end),len=parts.length;
@@ -160,7 +186,7 @@ const PerformanceUI=(()=>{
    if(firstDay>L.day())return head('估值变化日历')+empty('账本的起始月份还未到');
    if(!state||today&&today!==L.day())reset();
    if(state.start<firstDay||state.month<firstDay)reset();
-   if(source!==db||today!==L.day()){source=db;today=L.day();prices=I.history(db);cache.clear()}
+   prepare();
    const {start,end,scope,preset}=state,result=aggregate(start,end);
    const current=start===today;
    const ny=Market.usSession();
@@ -181,8 +207,10 @@ const PerformanceUI=(()=>{
      '<section class="card folioTotal perfHero"><div class="spread"><strong>'+titleText+'</strong>'+actions+'</div>'+
      '<small>'+dates+'</small><div class="perfNum"><div class="total">'+(result?delta(result.amount):'—')+'</div>'+
      '<span class="pRate">单利年化 <b>'+pct(result?.annual)+'</b></span></div>'+
-     '<small>'+(result?(result.partial?'已知部分':'人民币合计')+(result.estimate?' · 含估算':'')+(result.annual==null?' · 年化依据不足':''):'这段时间还没有估值记录')+'</small></section>'+
-     shortcut+(pull?prompt:'')+
+     '<small>'+(result?(result.partial?'已知部分':'人民币合计')+(result.estimate?' · 含估算':'')+(result.annual==null?' · 年化依据不足':''):'这段时间还没有估值记录')+'</small>'+
+     (!scope&&result?'<small class="wrap">期初净资产'+(result.opening.estimated?'（估算）':'')+' '+money(result.base)+
+       (result.opening.estimated?' · 依据 '+result.opening.at+' 净资产':'')+(result.base<=0?' · 非正数不折算年化':'')+'</small>':'')+
+     '</section>'+shortcut+(pull?prompt:'')+
      strip('perfScope',labels,scope,'pScopes')+calendar(delta)+
      title('变动明细',btn('portfolio','持仓明细 '+ic('next')))+
      '<div class="list valGroups">'+contribution(start,end).map(g=>section(g,current)).join('')+'</div>'+
@@ -196,7 +224,7 @@ const PerformanceUI=(()=>{
      '<p>汇率变动＝留存外币的牌价变动＋换汇成交差额。前日净额含外币现金、投资市值，扣除同币种负债。缺少盘点时，用相邻记录、已记流水和历史市值推算。点开币种可逐日核对。</p>'+
      '<p>留存部分用前日净额扣掉当天卖出的期初外币，乘两天中行现汇卖出价之差，再除以 100。卖出部分用实际到账人民币减去前日折算值。新买入用当日折算值减去实际付款。当日买卖同一笔外币，按实际收付差额计算。外币互换只在转出币种列一次。只认两端金额可核对的交易，不重复计本金。</p>'+
      '<p>每 100 单位外币的人民币牌价取自汇率吧留存的中行北京时间 23:00 采样。当天采样前用最新牌价暂估。其他外币资产的价格变动按当日卖出价折算。缺牌价不计入。</p>'+
-     '<p>单利年化＝期间变动额 ÷ 期初金额 × 365 ÷ 区间自然日数。全账本用前日留存净资产，汇率用期初各币种净额折人民币后绝对值之和，其余分类用期初市值。A 股含可识别的券商现金。短期年化可能很大，不能预测未来收益。资料不足时显示横线。</p></details></div>';
+     '<p>单利年化＝期间变动额 ÷ 期初金额 × 365 ÷ 区间自然日数。全账本优先用前日净资产。缺少完整快照时，用邻近快照或当前净资产，按已知流水和估值变动推算期初，缺失的牌价、收支或估值会影响估算。全账本含交易的日期仍按期初净资产折算。汇率用期初各币种净额折人民币后绝对值之和，其余分类用期初市值。A 股含可识别的券商现金。短期年化可能很大，不能预测未来收益。资料不足时显示横线。</p></details></div>';
  }
 
  const palette=['#5966bf','#28a28c','#e89a54','#9a76c6','#52a0d0','#d46a74','#91b156','#a17b61','#8093a6','#c39849'];
@@ -309,5 +337,5 @@ const PerformanceUI=(()=>{
    if(Market.validDate(d)&&d>=firstDay&&d<=today){state.month=d;goto(page,false)}
    else e.target.value=state.month.slice(0,7);
  });
- return {act,render,reason,reset,pct,itemName,allocation,wallet};
+ return {flows,changeLine,changeDetails,act,render,reason,reset,pct,itemName,allocation,wallet};
 })();

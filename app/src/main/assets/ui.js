@@ -175,13 +175,13 @@ function rangeName(){
 }
 function historyRows(){
  const accrual=basisMode==='权责发生';
- const result=Period.run(Period.project(db,m,basisMode),db.history.length,range,term);
+ const result=PerformanceUI.flows(range,term);
  const {rows,inc,out,net,neutral,missing}=result;
  const filtered=term.trim()||range.start||range.end||['category','type','account','ccy','flow','origin','min','max'].some(k=>range[k]);
  const clear=filtered&&!rangeOpen?btn('reset',ic('x')+'清除筛选','clearFilters'):'';
  const summary=`<section class="summary flowSummary"><div class="resultsHead"><span>${rangeName()} · ${rows.length} 笔</span>${clear}</div><div class="figures">
  <div>收入<b class="positive">${money(inc)}</b></div><div>支出<b>${money(out)}</b></div><div>结余<b>${signed(net)}</b></div></div>
- <details class="how"><summary>人民币个人收支${neutral?'，另有 '+neutral+' 笔不计收支':''}${missing?'，'+missing+' 笔待核对':''}</summary>${accrual?'应收应付按发生日计入，后续结算不重复计算。闲鱼按发货日计净额，到账后按实收修正。缺发货日的待收只列在全部日期，已到账的沿用到账日。':'按实际收付款日期计算，未结应收应付和闲鱼待收不计入。'}分摊只算自己的份额，退款计入流入，内部转账、还款与结清本金不计收支。余额宝利息仅计入理财估值，付款与退款照常统计。日期含首尾两天。</details>${rows.length?categoryStats(result):''}</section>`;
+ ${PerformanceUI.changeDetails(result.changes)}<details class="how"><summary>人民币个人收支${neutral?'，另有 '+neutral+' 笔不计收支':''}${missing?'，'+missing+' 笔待核对':''}</summary>${accrual?'应收应付按发生日计入，后续结算不重复计算。闲鱼按发货日计净额，到账后按实收修正。缺发货日的待收只列在全部日期，已到账的沿用到账日。':'按实际收付款日期计算，未结应收应付和闲鱼待收不计入。'}分摊只算自己的份额，退款计入流入，内部转账、还款与结清本金不计收支。余额宝利息仅计入理财估值，付款与退款照常统计。日期含首尾两天。按日期或收支方向可汇总估值，搜索或筛选具体流水时只统计匹配流水。分类统计仅含流水。</details>${rows.length?categoryStats(result):''}</section>`;
  if(!rows.length){
    const other=!accrual&&filtered&&Period.run(Period.project(db,m,'权责发生'),db.history.length,range,term);
    const switchBasis=other&&other.rows.length?btn('flowBasis','查看权责发生的 '+other.rows.length+' 笔'+ic('next'),'link','权责发生'):'';
@@ -581,6 +581,7 @@ function act(a,d,button=null){
  case 'flowBasis':
    if(!bases.includes(d)||basisMode===d)return;
    basisMode=d;limit=50;
+   if(page==='home'){$('#cashFlow').outerHTML=Dashboard.flow();return}
    if(d==='收付实现'){if(range.type==='闲鱼待收')range.type='';if(['应收款','应付款','闲鱼待收'].includes(range.account))range.account=''}
    return goto('history',false);
  case 'draftBasis':{

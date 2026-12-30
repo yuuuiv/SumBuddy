@@ -1,5 +1,12 @@
 /* Home and asset summaries share the ledger's theme and numeral system. */
 .cashFlow.card{margin:0 0 12px;padding:8px 15px 0}
+.cashFlow .picker.basisBar{margin:6px 0 2px;padding:3px;border-radius:12px}
+.cashFlow .picker.basisBar button{min-height:30px;font-size:13px}
+.flowChanges{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;gap:4px;font-size:12px;line-height:1.5;padding:4px 0 7px;overflow-wrap:anywhere}
+.flowChanges small{font-size:inherit}
+.flowChanges .num{text-align:right}
+.changeDetails summary{cursor:pointer;display:list-item}
+.changeDetails summary .flowChanges{display:inline-grid;width:92%;vertical-align:middle}
 .cashFlow h2{font-size:16px}
 .flowSwitch{display:flex;position:relative;background:var(--tint);padding:3px;border-radius:12px;isolation:isolate}
 .flowSwitch:before{content:"";position:absolute;inset:3px auto 3px 3px;width:calc(50% - 3px);background:var(--sheet);border-radius:9px;box-shadow:0 1px 4px #14255217;z-index:-1}

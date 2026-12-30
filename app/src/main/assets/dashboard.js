@@ -10,7 +10,7 @@ const Dashboard=(()=>{
  const plot='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v17h18M6 14l5-5 4 3 6-7M16 5h5v5"/></svg>';
  function flow(){
    const week=period==='本周',label=week?'本周':'今日',f=Period.dates(period,L.day());
-   const result=Period.run(Period.project(db,m,basisMode),db.history.length,{...Period.empty(),...f},'');
+   const result=PerformanceUI.flows({...Period.empty(),...f});
    const {inc,out,net,missing}=result;
    const heading='<div class="spread"><h2>'+label+'收支</h2><div class="flowSwitch" role="group" aria-label="收支时间" data-week="'+week+'">'+
      ['今天','本周'].map((k,i)=>'<button type="button" data-act="homePeriod" data-id="'+k+'" aria-pressed="'+(k===period)+'">'+(i?k:'今日')+'</button>').join('')+'</div></div>';
@@ -19,7 +19,7 @@ const Dashboard=(()=>{
    const pending=result.rows.some(([r])=>r.pending);
    const footer='<span class="flowFoot"><small>'+(week?short(f.start)+' – '+short(f.end)+' · ':'')+basisMode+(pending?' · 含闲鱼待收':'')+(missing?' · '+missing+' 待核':'')+
     '</small><span>结余 '+delta(net)+'</span>'+ic('next')+'</span>';
-   return '<section id="cashFlow" data-ledger-day="'+L.day()+'" class="card cashFlow">'+heading+btn('homeHistory',cells+footer,'flowRead')+'</section>';
+   return '<section id="cashFlow" data-ledger-day="'+L.day()+'" class="card cashFlow">'+heading+basisBar(basisMode)+btn('homeHistory',cells+PerformanceUI.changeLine(result.changes)+footer,'flowRead')+'</section>';
  }
  function reminders(){
    const rows=I.repayments(m,L.day());
@@ -232,6 +232,7 @@ const Dashboard=(()=>{
  function valuation(){return PerformanceUI.render(section,delta)}
  function refreshHome(){
    const t=L.totals(m);
+   const summary=$('#cashFlow');if(summary)summary.outerHTML=flow();
    const n=$('#homeNet');if(n)n.textContent=money(t.net);
    const projected=$('[data-projected]');if(projected)projected.textContent=money(t.projected);
    const x=$('.valuationLinks');if(x)x.outerHTML=movement();
@@ -242,7 +243,6 @@ const Dashboard=(()=>{
    if(!old||old.dataset.ledgerDay===L.day())return;
    if(page==='home'){
      $('#entryDay').textContent=L.day();
-     $('#cashFlow').outerHTML=flow();
      $('#homeDue')?.remove();
      const sub=$('.subHome');
      if(sub)sub.outerHTML=SubUI.summary()+reminders();

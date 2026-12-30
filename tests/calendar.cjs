@@ -51,4 +51,18 @@ assert.equal(income(bankDoc,next).total,14);
 const zero={...bankDoc,returnBasis:{...notes,bankMarks:[{...mark,payout:0}]}};
 assert.equal(income(zero,day).total,14);
 assert.equal(income(zero,next).rows[0].change,0);
+{
+ const result={rows:[[{date:day,type:'利息',net:2,account:'证券现金'},0]],inc:12,out:4,net:8};
+ const one=(date,values)=>({day:date,rows:[{}],groups:values.map((total,i)=>({
+   total,key:i,rows:[i===0?{income:'证券现金'}:{}],pending:[],missing:[]}))});
+ const days=[one(day,[100,-10,20,-2,1]),one(next,[-50,12,-10,2,-1])];
+ const sum=I.includeChanges(result,days);
+ assert.deepEqual([sum.inc,sum.out,sum.net],[145,77,68]);
+ assert.equal(sum.changes.overlap,2);
+ const snap=date=>({total:date===day?10:20,rows:[]});
+ const m={cash:1130,orders:[],friends:[],history:[{date:day,net:100}]};
+ assert.equal(I.opening(db,m,day,next,snap).base,1000);
+ assert.equal(I.opening(db,m,day,next,()=>({base:900})).base,900);
+ assert.equal(R.annual(10,0,1),null);
+}
 console.log('PASS: opening month, dated currency holdings, conversions, matched legs, bank statement date and zero');

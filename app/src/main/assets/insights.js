@@ -247,6 +247,56 @@ const Insights=(()=>{
    const base=R.netBase(d,previous);
    return {day,at,rows,groups,base,total:L.round(groups.reduce((n,g)=>n+g.total,0))};
  }
+ // Split each day's five subtotals before summing across days. Never
+ // turn price movements into ledger rows or count booked interest twice.
+ function includeChanges(result,days,flow=''){
+   const round=ledger().round;
+   const groups=new Map(),booked=new Set();
+   let partial=false,count=0;
+   for(const day of days){
+     if(!day.rows.length){partial=true;continue}
+     count++;
+     for(const g of day.groups){
+       if(g.pending.length||g.missing.length)partial=true;
+       for(const x of g.rows)if(x.income)booked.add(JSON.stringify([day.day,x.income]));
+       if(!g.rows.length)continue;
+       const item=groups.get(g.key)||{label:g.label,inc:0,out:0};
+       if(g.total>0&&flow!=='支出')item.inc=round(item.inc+g.total);
+       if(g.total<0&&flow!=='收入')item.out=round(item.out-g.total);
+       groups.set(g.key,item);
+     }
+   }
+   if(!count)return result;
+   const items=[...groups.values()];
+   const inc=round(items.reduce((n,x)=>n+x.inc,0)),out=round(items.reduce((n,x)=>n+x.out,0));
+   const overlap=round(result.rows.reduce((n,[r])=>n+(r.type==='利息'&&r.net>0&&
+     booked.has(JSON.stringify([r.date,r.account]))?r.net:0),0));
+   return {...result,inc:round(result.inc+inc-overlap),out:round(result.out+out),
+     net:round(result.net+inc-out-overlap),changes:{inc,out,items,partial,count,overlap}};
+ }
+ // Estimate a missing opening from the nearest dated net asset value.
+ // A later closing includes that day's movements, so reverse both endpoints.
+ function opening(d,m,start,today,entry){
+   const L=ledger(),exact=entry(start)?.base;
+   if(Number.isFinite(exact))return {base:exact,estimated:false};
+   const prior=R.dayAdd(start,-1);
+   const closes=(d.returnBasis?.closes||[]).filter(x=>x.day>=R.dayAdd(R.calendarStart(d),-1)&&x.day<today&&Number.isFinite(x.net));
+   const ref=closes.sort((a,b)=>Math.abs(R.span(a.day,prior))-Math.abs(R.span(b.day,prior)))[0];
+   const at=ref?.day||today;
+   let value=ref?(R.netBase(d,ref)??ref.net):L.totals(m).net;
+   const sign=at>prior?-1:1;
+   const from=sign===1?at:prior,to=sign===1?prior:at;
+   // Ledger net assets include receivables but exclude unshipped/unsettled orders.
+   const cash=new Map();
+   for(const r of m.history){
+     if(!r.date||r.date<=from||r.date>to||!Number.isFinite(r.net)||!r.net)continue;
+     if(r.type==='利息'&&entry(r.date)?.rows.some(x=>x.income===r.account))continue;
+     cash.set(r.date,(cash.get(r.date)||0)+r.net);
+   }
+   for(let day=R.dayAdd(from,1);day<=to;day=R.dayAdd(day,1))
+     value+=sign*((entry(day)?.total||0)+(cash.get(day)||0));
+   return {base:L.round(value),estimated:true,at};
+ }
  // Called only on a quote/price commit. A receipt, transfer, purchase or sync never creates a return.
  // Save dated exposure only. Repricing uses the daily series, never cached bid-side deltas.
  function track(before,next,ms=Date.now()){
@@ -296,6 +346,6 @@ const Insights=(()=>{
    }
    return {...next,valuationDays:buckets.sort((a,b)=>b.day.localeCompare(a.day)).slice(0,30)};
  }
- return {history,kind,unit,assetId,validate,dueDate,repayments,mergeDates,snapshot,mainland,track};
+ return {includeChanges,opening,history,kind,unit,assetId,validate,dueDate,repayments,mergeDates,snapshot,mainland,track};
 })();
 if(typeof module!=='undefined')module.exports=Insights;

@@ -58,6 +58,9 @@ def run(b,assets,width,tone):
     expect('home')
     assert '226.32' in p.locator('#cashFlow').inner_text()
     p.locator('#entry').fill('保留草稿')
+    tap('flowBasis','权责发生')
+    assert js("page==='home' && basisMode==='权责发生' && $('#entry').value==='保留草稿'")
+    tap('flowBasis','收付实现')
     tap('homePeriod','本周')
     tap('homeHistory')
     expect('history')
@@ -74,6 +77,12 @@ def run(b,assets,width,tone):
     assert js("Insights.snapshot(db,L.day()).total===16.18"),js("db.valuationDays")
     assert js("document.querySelector('[data-projected]').textContent===money(L.totals(m).projected)")
     js("document.querySelector('#entry').blur();window.scrollTo(0,0)")
+    assert '含估值' in p.inner_text('#cashFlow')
+    assert '242.50' in p.inner_text('#cashFlow')
+    tap('homeHistory')
+    assert '242.50' in p.inner_text('.flowSummary')
+    assert '含估值' in p.inner_text('.changeDetails')
+    js('backAction()')
     snap('home')
     tap('subs')
     snap('subs')
@@ -299,6 +308,21 @@ def run(b,assets,width,tone):
     tap('quotes')
     assert '1.002000' in p.inner_text('#view') and '工银理财' in p.inner_text('#view')
     assert not errors,errors
+    js("""()=>{
+      Date.now=()=>Date.parse('2026-12-30T13:56:00+08:00');
+      db=LocalBook.create([{name:'定期存款',b:10000}]);
+      db.asof='2026-12-24';
+      db.termDeposits=[{name:'定期存款',ccy:'CNY',start:'2026-12-01',end:'2027-01-01',principal:10000,interest:31}];
+      db.returnBasis={costs:[],interest:[],wallet:[],closes:[{day:'2026-12-24',at:'2026-12-24',net:10024}]};
+      m=L.replay(db);PerformanceUI.reset();goto('valuation')
+    }""")
+    tap('perfMode','1')
+    assert p.locator('.pgrid .pcell b').count()==30
+    assert all('%' in s for s in p.locator('.pgrid .pcell b').all_text_contents())
+    assert '估算' in p.inner_text('.perfHero')
+    tap('perfPreset','2')
+    assert '3.65%' in p.inner_text('.perfHero'),p.inner_text('.perfHero')
+    assert '10,000.00' in p.inner_text('.perfHero')
     print('PASS: totals, filters, debt dividers, periods, quotes, holdings and navigation',width,tone)
     p.close()
 

@@ -8,7 +8,8 @@ import java.util.regex.Pattern;
 final class OrderStrip {
     private static final Pattern LABEL=Pattern.compile("[订訂][单單](?:[编編缟])?[号號昜写]");
     private static final Pattern END=Pattern.compile("交易快照|交易[单号]|支付宝交易|微信交易|支付订单|收货地址|买家昵称|下单时间|付款时间|发货时间|成交时间|卖出获|还能赚");
-    private static final Pattern PRICE=Pattern.compile("成交[价份]|预估到[手账帐]|实际到[手账帐]|实收金额");
+    private static final Pattern PRICE=Pattern.compile("成交[价份]|预估到[手账帐]|实际到[手账帐]|实收金额|到账金额");
+    private static final Pattern COMPLETED=Pattern.compile("交易成功|交易完成|已(?:到达|到[账帐][至到]?|存入|转入)[您你]?的?(?:支付宝|微信)");
     final int row,left,top,width,height;
 
     final boolean payment;
@@ -41,6 +42,9 @@ final class OrderStrip {
             }
             if(candidate>=0)return new OrderStrip(candidate,w,h,centers.get(candidate),true);
         }
+        // A complete-looking number can still contain a wrong digit. Re-read
+        // the low-contrast seller ID before matching it against a payment.
+        boolean verifySale=COMPLETED.matcher(all).find();
         boolean price=false;
         int order=-1,copy=-1;
         for(int i=0;i<lines.length;i++){
@@ -53,7 +57,7 @@ final class OrderStrip {
                 if(order!=-1||t.matches(".*[订訂][单單].*[订訂][单單].*"))return null;
                 order=i;
                 String value=LABEL.matcher(t).replaceFirst("").replaceAll("[:#⌃⌄∨∧vV^]|复制","");
-                if(value.matches("[0-9]{19}"))return null;
+                if(value.matches("[0-9]{19}")&&!verifySale)return null;
             }else if(t.contains("复制")){
                 if(copy!=-1)return null;
                 copy=i;
@@ -105,8 +109,14 @@ final class OrderStrip {
         String digits=compact(detected);
         if(!digits.matches("[0-9]{19}"))return join(lines);
         String old=compact(lines[row]).replaceAll("[^0-9]","");
-        if(old.length()>=19&&!old.equals(digits))return join(lines);
         String[] result=lines.clone();
+        if(old.length()>=19&&!old.equals(digits)){
+            if(old.length()==19&&COMPLETED.matcher(compact(join(lines))).find()){
+                result[row]="订单编号 待核对 复制";
+                return join(result);
+            }
+            return join(lines);
+        }
         result[row]="订单编号 "+digits+" 复制";
         return join(result);
     }

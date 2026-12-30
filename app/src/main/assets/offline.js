@@ -5,18 +5,20 @@ const LocalUI=(()=>{
  function beginCorrection(k,id){
    origin=page;kind=k;proposed=null;snapshot=db;extra='';correction=id;
    priorForm=k==='friend'?Corrections.peerDraft(db,id):Corrections.orderDraft(db,id);
-   form={...priorForm};goto('localForm');
+   form={...priorForm};
+   if(k==='order'&&!m.orders.some(o=>o.id===id))form.status='已发货';
+   goto('localForm');
  }
  const presets=['微信零钱','支付宝余额','现金','银行卡'];
  const B=LocalBook;
- const names={new:'新建账本',account:'添加账户',holding:'登记持仓',fx:'更新汇率',friend:'登记往来',order:'添加待收订单',receipt:'核对闲鱼到账',privacy:'本地数据说明',erase:'清除本机账本'};
+ const names={new:'新建账本',account:'添加账户',holding:'登记持仓',fx:'更新汇率',friend:'登记往来',order:'登记闲鱼订单',receipt:'核对闲鱼到账',privacy:'本地数据说明',erase:'清除本机账本'};
  const input=(name,k,attr='')=>`<label>${esc(name)}<input id="ob-${k}" value="${esc(form[k]??'')}" ${attr}></label>`;
  const amountBox=(name,k='b',placeholder='0.00')=>input(name,k,`inputmode="decimal" maxlength="14" placeholder="${placeholder}"`);
  const select=(name,k,options)=>`<label>${esc(name)}<select id="ob-${k}">${options.map(v=>Array.isArray(v)?option(v[0],v[1],form[k]):option(v,v,form[k])).join('')}</select></label>`;
  const optional=(key,name)=>`<label class="check"><input type="checkbox" id="ob-${key}" ${form[key]?'checked':''}><span>${esc(name)}</span></label>`;
  const textBox=(name,k,ph,len=40)=>input(name,k,`maxlength="${len}" placeholder="${ph}" autocomplete="off"`);
  const orderInput=()=>input('闲鱼订单号','id','inputmode="numeric" autocomplete="off" placeholder="可粘贴 19 位订单编号"')+
-   (!form.id&&kind==='receipt'?note('未读全订单编号，请从闲鱼复制 19 位订单号。',true):'');
+   (!form.id&&form.channelHint&&kind==='receipt'?note('订单号未读全或两次识别不一致，请从闲鱼复制 19 位订单号。',true):'');
  const ccyNames={CNY:'人民币',USD:'美元',JPY:'日元',HKD:'港币',KRW:'韩元'};
  function begin(k,id=''){
    correction='';priorForm=proposal=null;
@@ -30,11 +32,9 @@ const LocalUI=(()=>{
        form={ccy:id,fx:Market.activeFX(db,{ccy:id}),date:L.day()}; break;
      }
      case 'receipt':{
-       const prior=m.orders.find(o=>o.id===id.id),choices=B.wallets(db);
-       const preferred=id.channelHint==='默认支付宝'&&prior?.account?prior.account:id.method;
-       form={...id,account:choices.includes(preferred)?preferred:'',matched:prior?.id||'',tier:prior?.tier||id.tier,
-         title:prior?.title||id.title,qty:id.qty||prior?.qty||'',amount:id.amount||prior?.gross||'',
-         shipped:prior?.shipped||id.shipped,paidOn:id.paidOn||L.day()};
+       const choices=B.wallets(db),account=id.method??id.account??(choices.includes('支付宝余额')?'支付宝余额':choices[0]);
+       form={tier:'普通',qty:1,...id,status:'已到账',account:choices.includes(account)?account:''};
+       prepareReceipt();
        break;
      }
      case 'order':form={tier:'普通',account:B.wallets(db).includes('支付宝余额')?'支付宝余额':B.wallets(db)[0],status:'已发货',qty:1,...(id&&typeof id==='object'?id:{})};break;
@@ -92,33 +92,57 @@ const LocalUI=(()=>{
     ${FxUI.panel(form,form.ccy)}</div>`+
     note(correction?'填写结算前的原始金额。已登记的收付款会从中扣除。':'只登记已有债权或欠款，暂不动账户余额。已用 AA、垫付或分摊记录的项目无需另记。');
  }
+ const tiers=[['普通','普通 0.6%'],['无忧卖','无忧卖 1.6%']];
+ const feeEstimate=(amount,tier)=>/^\d{1,10}(?:\.\d{1,2})?$/.test(amount)&&+amount>0?
+   B.saleAmounts(+amount,tier).net.toFixed(2):'';
+ function prepareReceipt(){
+   const prior=m.orders.find(o=>o.id===form.id);
+   form.paidOn||=L.day();
+   form.receivedSource||='fee';
+   if(prior&&form.matched!==prior.id){
+     const old=Corrections.orderDraft(db,prior.id);
+     // Keep conflicting screenshot amounts visible. saleReceipt checks them against the order.
+     if(!form.channelHint&&!form.amount&&!form.unit)form.qty=old.qty;
+     form.matched=prior.id;
+     form.tier=old.tier;form.title=old.title;
+     form.amount||=old.amount;form.qty||=old.qty;form.unit||=old.unit;
+     form.shipped=old.shipped||form.shipped;form.when=old.when||form.when;
+     if(!form.channelHint||form.channelHint==='默认支付宝')form.account=old.account;
+   }
+   if(form.receivedSource==='fee')form.received=feeEstimate(form.amount,form.tier);
+ }
+ function receiptHint(){
+   return ({fee:'按成交总额和费率估算，请核对实收。',estimate:'已按「预估到手」预填，请核对实收。',actual:'已读到实收金额。',missing:'未读清到手金额，请按收款记录填写。'})[form.receivedSource]||'';
+ }
  function order(){
    const choices=B.wallets(db);
    if(!choices.length)return note('请先在「资产」添加一个可以收款的人民币账户。');
-   return (form.reminder?note(esc(form.reminder),true):'')+`<div class="card">${orderInput()}${textBox('商品名称','title','填一个方便核对的简称',60)}
-     <div class="two">${amountBox('商品单价','unit')}${input('数量','qty','inputmode="numeric" maxlength="4"')}</div>
-     ${amountBox('买家实付总额 · 可改含运费金额','amount')}
-     ${input('下单时间（选填）','when','type="datetime-local" step="1"')}<div class="two">${select('手续费','tier',[['普通','普通 0.6%'],['无忧卖','无忧卖 1.6%']])}
-     ${select('订单状态','status',['待发货','已发货'])}</div>${form.status==='已发货'?input('发货时间（选填）','shipped','type="datetime-local" step="1"'):''}${select('预计收款账户','account',choices)}</div>`+
-     note('手续费只扣一次。发货后计入权责收入，确认到账后才增加现金。');
- }
- function receipt(){
-   const wallets=B.wallets(db);
-   if(!wallets.length)return note('请先添加人民币收款账户。');
-   const known=form.matched&&form.matched===form.id;
-   return '<div class="card">'+slot('交易成功',known?'匹配待收订单':'核对订单后补记')+
-     amountBox('实收金额 · 已扣手续费','received')+
-     select('收款账户 · '+form.channelHint,'account',[['','请选择收款账户'],...wallets])+
+   const settled=correction&&!m.orders.some(o=>o.id===correction);
+   const paid=kind==='receipt',known=paid&&form.matched&&form.matched===form.id;
+   const status=settled?slot('订单状态','已到账'):select('订单状态','status',['待发货','已发货','已到账']);
+   const fee=known?slot('手续费',esc(form.tier)):select('手续费','tier',tiers);
+   const details=(paid&&correction?slot('闲鱼订单号',esc(correction)):orderInput())+
+     (known?slot('匹配待收订单',esc(form.title)):textBox('商品名称','title','填一个方便核对的简称',60))+
+     '<div class="two">'+amountBox('商品单价','unit')+input('数量','qty','inputmode="numeric" maxlength="4"')+'</div>';
+   const dates=input('下单时间（选填）','when','type="datetime-local" step="1"')+
+     (form.status==='待发货'?'':input('发货时间（选填）','shipped','type="datetime-local" step="1"'));
+   const top=(form.reminder?note(esc(form.reminder),true):'')+'<div class="card"><div class="two">'+status+fee+'</div>';
+   if(!paid)return top+details+amountBox('买家实付总额 · 含运费','amount')+select('预计收款账户','account',choices)+dates+'</div>'+
+     (settled?'':note('发货后计入权责收入，确认到账后才增加现金。'));
+   const amounts='<div class="two">'+amountBox('成交总额 · 含运费','amount')+amountBox('实收金额 · 已扣费','received')+'</div>'+
+     '<p class="hint"><span id="receivedHint">'+receiptHint()+'</span>入账时不再扣费。</p>';
+   const payment=select('收款账户'+(form.channelHint?' · '+form.channelHint:''),'account',[['','请选择收款账户'],...choices])+
      input('到账日期','paidOn','type="date" max="'+L.day()+'"')+
-     (form.completed?slot('成交时间',esc(form.completed.replace('T',' '))):note('没有读到成交时间，暂填今天，请核对。',true))+
-     '</div>'+note('已将「预估到手」填为实收，不再扣费。确认后只记一笔收入。')+
-     title('订单详情')+'<div class="card">'+orderInput()+
-     (known?slot('匹配商品',esc(form.title)):textBox('商品名称','title','填写订单简称',60))+
-     '<div class="two">'+amountBox('单价','unit')+input('数量','qty','inputmode="numeric" maxlength="4"')+'</div>'+
-     amountBox('买家实付总额','amount')+
-     (known?'':select('核对费率','tier',[['普通','普通 0.6%'],['无忧卖','无忧卖 1.6%']]))+
-     input('下单时间（选填）','when','type="datetime-local" step="1"')+
-     input('发货时间（选填）','shipped','type="datetime-local" step="1"')+'</div>';
+     (form.completed?slot('成交时间',esc(form.completed.replace('T',' '))):form.channelHint?'<p class="hint">未读到成交时间，暂填今天，请核对日期。</p>':'');
+   return top+details+amounts+'</div>'+title('到账信息')+'<div class="card">'+payment+dates+'</div>';
+ }
+ function orderInputChanged(el){
+   if(kind!=='receipt')return;
+   if(el.id==='ob-received'){
+     form.receivedSource='manual';$('#receivedHint').textContent='';
+   }else if(form.receivedSource==='fee'&&['ob-amount','ob-unit','ob-qty','ob-tier'].includes(el.id)){
+     $('#ob-received').value=feeEstimate($('#ob-amount').value,form.tier);
+   }
  }
  function privacy(){
    return `<div class="card"><h2>账本留在本机</h2><p>${SheetUI.enabled()?'本版支持联网。手动同步时通过 Google 授权访问指定表格，确认前只读取差异。手动检查版本时会请求 GitHub 公开发布信息，不附带账本或 Google 授权。':'本版本没有联网权限。'}账户、余额、备注和往来以加密文件保存在应用私有目录。${SheetUI.enabled()?'自动估值会按公开代码查询腾讯行情、中银理财、工银理财和中国银行，不发送金额、份额或账户。可在资产的「估值与汇率」中关闭。':''}</p></div>
@@ -128,10 +152,10 @@ const LocalUI=(()=>{
    <p>在设置中可清理缓存或清除本机账本。清除前请另存需要保留的备份。外部保存的文件需自行管理。${Restore.bundled()?'此安装包含一份加密旧快照。清除本机账本后，快照仍在安装包中。请勿转发私人安装包。':''}</p></div>`;
  }
  function render(){
-   let content=head(correction?kind==='friend'?'编辑往来':'编辑订单':names[kind]);
+   let content=head(correction&&kind!=='receipt'?kind==='friend'?'编辑往来':'编辑订单':names[kind]);
    if(kind==='privacy')return content+privacy();
    if(kind==='erase')return content+note('将永久清除本应用中的当前账本、分类、持仓与往来。已导出的文件和另一个版本的数据不受影响。请先备份。',true)+check('我确认清除本机账本')+textBox('输入「清除」确认','erase','清除')+rowActions('back','localErase','确认清除');
-   return content+({new:prepare,account:financial,holding:financial,fx:exchange,order,receipt,friend:peer})[kind]()+
+   return content+({new:prepare,account:financial,holding:financial,fx:exchange,order,receipt:order,friend:peer})[kind]()+
      (['order','receipt'].includes(kind)&&!B.wallets(db).length?'':btn('localPreview',kind==='new'?'核对期初余额':'预览变动','primary full mt'));
  }
  function capture(){
@@ -140,6 +164,14 @@ const LocalUI=(()=>{
  function change(el){
    if(!el.id?.startsWith('ob-'))return false;
    capture();
+   if(el.id==='ob-status'){
+     kind=form.status==='已到账'?'receipt':'order';
+     if(kind==='receipt')prepareReceipt();
+   }
+   if(kind==='receipt'&&el.id==='ob-id'&&form.matched!==form.id&&(form.matched||m.orders.some(o=>o.id===form.id))){
+     form.matched='';prepareReceipt();goto('localForm',false);
+   }
+   if(el.id==='ob-tier')orderInputChanged(el);
    if(el.id.startsWith('ob-on'))$('#ob-b'+el.id.slice(5)).disabled=!el.checked;
    if(['ob-type','ob-ccy','ob-status','ob-track','ob-securityType'].includes(el.id)){
      if(el.id==='ob-ccy'){FxUI.reset(form);form.fx='';form.track=false;form.symbol='';form.securityType='us'}
@@ -151,7 +183,7 @@ const LocalUI=(()=>{
  function build(){
    capture();extra='';proposed=null;
    if(snapshot!==db)throw Error('账本已变化，请返回后重试');
-   if(correction){
+   if(correction&&kind!=='receipt'){
      proposal=kind==='friend'?Corrections.savePeer(db,m,correction,form):Corrections.saveOrder(db,m,correction,form);
      proposed=proposal.data;
      const after=kind==='friend'?Corrections.peerDraft(proposed,correction):Corrections.orderDraft(proposed,proposal.order.id);
@@ -180,12 +212,13 @@ const LocalUI=(()=>{
      extra=slot(esc(form.person)+' · '+esc(form.title),(form.dir==='收'?'应收 ':'应付 ')+money(+form.amount,form.ccy))+
        (f.ccy?slot('折算依据',FxUI.label(f))+slot('折合人民币',num(Math.abs(f.remain))):'');
    }else if(kind==='receipt'){
+     if(correction&&form.id!==correction)throw Error('请核对原订单编号');
      const result=B.saleReceipt(db,form,App.id()),o=result.order;
      proposed=result.data;
      const current=m.accounts.find(x=>x.n===form.account).b;
      const prev=m.orders.some(x=>x.id===o.id);
      extra=slot(esc(o.title),prev?'待收 → 已到账':'补记订单并到账')+slot('订单号',esc(o.id))+
-       slot('买家实付',num(o.gross))+slot('实际到账',num(+form.received))+
+       slot('买家实付',num(o.gross))+slot('预计手续费',num(o.fee))+slot('实际到账',num(+form.received))+
        slot('到账日期',esc(form.paidOn))+slot(esc(form.account),money(current)+' → '+money(L.round(current+(+form.received))))+
        (result.warnings.length?note(result.warnings.map(esc).join('<br>'),true):'');
    }else if(kind==='order'){
@@ -196,11 +229,11 @@ const LocalUI=(()=>{
    if(proposed)goto('localReview');
  }
  function reviewLocal(){
-   if(correction)return head('核对修改')+title('原记录与修改后')+extra+rowActions('back','localCommit','确认修改');
+   if(correction&&kind!=='receipt')return head('核对修改')+title('原记录与修改后')+extra+rowActions('back','localCommit','确认修改');
    const t=L.totals(L.replay(proposed)),delta=kind==='new'?0:L.round(t.net-L.totals(m).net);
    return head('核对'+(kind==='new'?'期初余额':'变动'))+list(extra)+
      title('净资产')+list((kind==='new'?'':slot('变动',signed(delta)))+slot('确认后',num(t.net)))+
-     (kind==='receipt'?note('本机新增一笔闲鱼收入。Google 表格需另行同步确认。')+
+     (kind==='receipt'?note(receiptHint()+'确认后只记一笔闲鱼收入。'+(SheetUI.enabled()?'同步到表格需另行确认。':''))+
        check('已核对实收与账户，这笔钱未计入期初余额或其他流水'):note('这次操作不计入收支流水。'))+(kind==='new'&&db?check('替换当前演示账本及演示期间的记录'):'')+
      rowActions('back','localCommit',kind==='new'?'确认建账':kind==='receipt'?'确认到账':'确认保存');
  }
@@ -211,10 +244,11 @@ const LocalUI=(()=>{
    checkAck();
    if(page!=='localReview'||!proposed||db!==snapshot)throw Error('请重新预览');
    persist(kind==='fx'?Insights.track(m,proposed):proposed);
-   if(correction){
+   if(correction&&kind!=='receipt'){
      if(kind==='order')RecordUI.renamed(proposal.order.id);
      discard();goto('detail');toast('已修改原记录');return;
    }
+   if((kind==='order'||kind==='receipt')&&origin==='edit')clearDraft();
    const create=kind==='new';
    if(create){reset();App.ready()}
    const status=kind==='receipt'?'已到账':kind==='order'?'全部':'';
@@ -255,5 +289,5 @@ const LocalUI=(()=>{
    if(a==='localErase'){erase();return true}
    return false;
  }
- return {beginCorrection,capture,friendDraft:()=>kind==='friend'?form:null,onboarding,render,reviewLocal,backLocal,change,actLocal,pricePage,reset};
+ return {beginCorrection,orderInputChanged,capture,friendDraft:()=>kind==='friend'?form:null,onboarding,render,reviewLocal,backLocal,change,actLocal,pricePage,reset};
 })();

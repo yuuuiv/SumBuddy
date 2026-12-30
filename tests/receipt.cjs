@@ -26,4 +26,53 @@ for(const [ch,account,text,gross,qty,net] of [['微信',wx,'【测试商品】 �
  }
  assert.throws(()=>B.saleReceipt(pending,{...form,amount:gross+1},'test-003'));
 }
-console.log('PASS: completed sales, default/payment labels, net once, matching or backfill, reversal, conflicts, duplicate and paired sync');
+// The seller's order can change layout after a review. Replay both layouts
+// with the same synthetic ID, including wrapped metadata and masked accounts.
+const head='22:22\n交易成功\n发货凭证 查看详情\nhttps://example.test/item/123\n演示商品 ￥20.00\nx 2\n';
+const tail='\n订单编号 ∧ '+id+' 复制\n交易快照\n支付宝交易号 123456789012345678901234 复制\n1111\n买家昵称 测试\n下单时间 '+date+' 11:00:00\n付款时间 '+date+' 11:01:30\n发货时间 '+date+' 11:02:32';
+const estimate=head+'预估到手 ￥39.76'+tail+'\n成交时间 '+date+' 11:04:30';
+const arrived=head+'成交价 (已到达您的支付宝100****11) ￥40.00'+tail;
+for(const text of [arrived,estimate,arrived.replace('交易成功','').replace('已到达您的支付宝','已 到 达 您 的 支 付 宝'),arrived.replace('￥40.00','\n￥40 . 00')]){
+  assert(S.looksLike(text));
+  const [o]=S.parseOrders(text);
+  assert.deepEqual([o.status,o.title,o.id,o.qty,o.unit,o.amount,o.received,o.method],['已到账','演示商品',id,2,20,40,39.76,ali]);
+  assert(!JSON.stringify(o).match(/100\*|测试|123456789|example\.test/));
+  assert.equal(o.receivedSource,text===estimate?'estimate':'fee');
+  assert.equal(o.paidOn,text===estimate?date:'');
+}
+assert.equal(S.receipt(estimate).completed,date+'T11:04:30');
+for(const t of [estimate,arrived,arrived.replace(/[()]/g,'')]){
+  const pale=S.receipt(t.replace('x 2','').replaceAll('.','·'));
+  assert.deepEqual([pale.status,pale.unit,pale.qty,pale.amount,pale.received],['已到账',20,2,40,39.76]);
+  assert.match(pale.reminder,/推算/);
+}
+for(const row of ['订单编号 待核对 复制','']){
+  const o=S.receipt(arrived.replace('订单编号 ∧ '+id+' 复制',row));
+  assert.deepEqual([o.id,o.status,o.amount,o.received],['','已到账',40,39.76]);
+  assert.throws(()=>B.saleReceipt(db,{...o,account:ali,paidOn:date},'missing-id'),/19 位/);
+}
+const inconsistent=S.receipt(estimate.replace('39.76','59.76'));
+assert.deepEqual([inconsistent.received,inconsistent.receivedSource],['','missing']);
+const actual=S.receipt(arrived.replace('￥40.00','￥40.00\n预估到手 ￥39.76\n实际到账 ￥39.81'));
+assert.deepEqual([actual.amount,actual.received,actual.receivedSource],[40,39.81,'actual']);
+const conflict=S.receipt(estimate.replace('￥39.76','￥39.76\n预估到手 ￥9.00'));
+assert.deepEqual([conflict.received,conflict.receivedSource],['','missing']);
+assert.equal(S.receipt(arrived.replace('￥40.00','')).received,'');
+assert.equal(S.receipt(arrived.replace('￥40.00','￥40.00\n无忧卖')).received,39.36);
+assert.equal(S.receipt(arrived.replace('支付宝交易号','微信交易号')).method,'');
+assert.equal(S.receipt(arrived.replace(id,id.slice(1))).id,'');
+for(const state of ['买家已付款','待发货','等待买家确认收货','交易关闭','退款成功','待到账','资金冻结','退款中','已取消订单']){
+  assert(!S.receipt(arrived.replace('交易成功',state)));
+}
+assert(!S.receipt(estimate.replace('交易成功','').split('成交时间')[0]));
+assert(!S.receipt(arrived.replace('发货凭证','联系卖家').replace('买家昵称','卖家昵称')));
+assert(!S.receipt(arrived+'\n'+estimate));
+assert(!S.receipt('交易成功\n成交价 ￥40.00\n订单编号 '+id+' 复制'));
+const pending=arrived.replace('交易成功','已发货，待买家确认收货').replace('已到达您的支付宝','在支付宝担保账户中');
+assert.equal(S.parseOrders(pending)[0].status,'已发货');
+for(const [first,again] of [[estimate,arrived],[arrived,estimate]]){
+  const completed=B.saleReceipt(db,{...S.receipt(first),paidOn:date,account:ali},'paired').data;
+  assert.throws(()=>B.saleReceipt(completed,{...S.receipt(again),paidOn:date,account:ali},'twice'),/已经到账/);
+  assert.equal(L.replay(completed).cash,39.76);
+}
+console.log('PASS: completed sales, gross vs net, seller safeguards, duplicate review layouts, matching, backfill, reversal and paired sync');

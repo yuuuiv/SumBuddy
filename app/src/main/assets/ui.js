@@ -315,14 +315,15 @@ function edit(){
  const o=xy&&Corrections.order(db,r.order);
  const fixed=change?.metadata;
  const linked=change&&(fr||xy);
- const typeField=change&&change.opts.length===1?'<label>类型<input disabled value="'+esc(r.type)+'"></label>':picker('类型','type',change?.opts||L.types,r.type);
+ const typeField=change&&change.opts.length===1?'<label>类型<input disabled value="'+esc(r.type)+'"></label>':picker('类型','type',change?.opts||L.types.map(t=>t==='闲鱼到账'?[t,'闲鱼已到账']:t),r.type);
  return `<div class="card mt" data-index="${i}"><div class="spread"><h3>${draft.length>1?'第 '+(i+1)+' 笔':'交易明细'}</h3>${draft.length>1?btn('remove',ic('x')+'移除','link',i):change?'<span class="pill">修改原记录</span>':'<span class="pill">尚未写入</span>'}</div>
  ${r.notice?note(esc(r.notice),true):''}
   ${regular&&(!change||change.canRebase)?basisBar(accrual?bases[1]:bases[0],true):''}
   ${accrual&&!change?`<p class="hint">先记${r.type==='收入'?'应收':'应付'}，实际收付时在「往来」结算。${SheetUI.enabled()&&db.sheet14?'同步时可预览往来与结算，确认后写入表格。':'先保存到本机。'}</p>`:''}
  <div class="two">${typeField}${field('交易日期','date',r.date,'date',`max="${L.day()}"`)}</div>
  ${fixed?note('这条旧记录缺少完整的账户分录，可修改日期、分类和备注。')+slot('原金额',num(r.amount,r.ccy)):''}
- ${xy&&linked?slot('订单编号',esc(r.order)):xy?picker('闲鱼订单','order',m.orders.map(o=>[o.id,o.id+' · '+o.title+' · '+money(o.net)]),r.order):''}
+ ${xy&&linked?slot('订单编号',esc(r.order)):xy&&(m.orders.length||draft.length>1)?picker('闲鱼订单','order',m.orders.map(o=>[o.id,o.id+' · '+o.title+' · '+money(o.net)]),r.order):''}
+ ${xy&&!linked&&!r.order&&draft.length===1?btn('xyNewPaid',ic('plus')+'补登记已到账订单','soft full mt'):''}
  ${o?note(esc(o.tier)+' · 实付 '+money(o.gross)+' − 手续费 '+money(o.fee)+' = 预计 '+money(o.net)+'。填实收额，不再扣费。'):''}
  ${fr&&linked&&!change.canRetarget?slot('结算项目',esc(claim?claim.person+' · '+claim.title:r.target)):fr?picker('结算项目','target',projects.filter(f=>(f.remain>0)===(r.type==='往来收款')).map(f=>[f.id,f.person+' · '+f.title+' · '+money(L.payable(f,f.ccy),f.ccy)]),r.target):''}
  ${fixed?'':`${accrual?field('往来对象','person',r.person,'text','maxlength="40" placeholder="对方昵称或机构"'):''}
@@ -646,7 +647,7 @@ document.addEventListener('click',e=>{
  try{act(b.dataset.act,b.dataset.id,b)}catch(err){toast(err.message)}
 });
 document.addEventListener('input',e=>{
- const el=e.target;Sales.input(el);FxUI.input(el);if(el.dataset.k)edited=true;
+ const el=e.target;Sales.input(el);LocalUI.orderInputChanged(el);FxUI.input(el);if(el.dataset.k)edited=true;
  if(el.id==='entry'){homeText=el.value;resizeEntry()}
  if(el.id==='search'){term=el.value;limit=50;$('#matches').innerHTML=historyRows()}
  if(el.dataset.k&&el.tagName!=='SELECT')draft[+el.closest('[data-index]').dataset.index][el.dataset.k]=el.value;
@@ -689,7 +690,7 @@ document.addEventListener('change',e=>{
  }
  if(k==='type'&&['转账','还款'].includes(r.type))FxUI.reset(r);
  if(k==='type'&&(r.type==='闲鱼到账'||r.type.startsWith('往来'))){r.ccy='CNY';r.account='';FxUI.reset(r)}
- if(k==='type'){if(!['收入','支出'].includes(r.type))delete r.basis;r.target='';r.order='';r.split='';if(r.type==='闲鱼到账')r.account=LocalBook.wallets(m)[0]||''}
+ if(k==='type'){if(!['收入','支出'].includes(r.type))delete r.basis;r.target='';r.order='';r.split='';if(r.type==='闲鱼到账')r.account=LocalBook.wallets(m).includes('支付宝余额')?'支付宝余额':LocalBook.wallets(m)[0]||''}
  if(k==='order'){const o=m.orders.find(x=>x.id===r.order);if(o){r.amount=o.net;r.memo=o.title;r.account=o.account}}
  if(k==='target'&&r.type.startsWith('往来')){
    const f=(RecordUI.edit()?.available||m.friends).find(x=>x.id===r.target);

@@ -123,7 +123,7 @@ const Dashboard=(()=>{
  function assets(){
    const rows=m.positions||[];
    const detail=btn('portfolio','<span class="flex">持仓明细</span><strong class="num wrap">'+money(total())+'</strong>'+ic('next'),'dueHead');
-   return '<div class="card dueBox">'+detail+movement()+'</div>'+
+   return '<div class="card dueBox">'+btn('allocation','<span class="flex">持仓分析</span><small>按币种与类型</small>'+ic('next'),'dueHead')+detail+movement()+'</div>'+
       (rows.length?title('投资估值')+list(rows.map((p,i)=>btn('portfolio',
        '<span class="flex wrap">'+esc(p.bank)+'<small class="fund">'+esc(p.product)+'</small></span><b class="num wrap">'+money(p.cny)+
        (p.ccy!=='CNY'?'<small class="fund">'+money(p.value,p.ccy)+'</small>':'')+'</b>'+ic('next'),'slot portfolioRow',i)).join('')):'');
@@ -142,7 +142,7 @@ const Dashboard=(()=>{
    const top=head('持仓明细',btn('quotes','估值与汇率'))+
     '<div class="card folioTotal"><small>'+esc(specific?specific.bank:'总市值')+' · 折合人民币</small><div class="total wrap">'+money(specific?specific.cny:total())+'</div>'+
     (specific?btn('allHoldings','查看全部持仓 '+ic('next')):'')+'</div>';
-   return top+btn('allocation','持仓分析 · 按类型查看 '+ic('next'),'soft full mt')+TradeUI.actions()+(positions.length?positions.map((p,g)=>{
+   return top+btn('allocation','持仓分析 · 按币种与类型查看 '+ic('next'),'soft full mt')+TradeUI.actions()+(positions.length?positions.map((p,g)=>{
      if(specific&&g!==group)return '';
      const entries=(m.securities||[]).map((t,i)=>[t,i]).filter(([t])=>t.g===g&&!db.manualMarks?.[g]);
      return title('<span class="wrap">'+esc(p.bank)+'</span>','<span class="num wrap">'+money(p.value,p.ccy)+'</span>')+

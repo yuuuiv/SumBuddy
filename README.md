@@ -4,6 +4,11 @@ Sum 是合计，Buddy 是搭子。SumBuddy 是一个 Android 记账工具，可�
 
 [下载最新版 SumBuddy.apk](https://github.com/yuuuiv/SumBuddy/releases/latest/download/SumBuddy.apk) · [版本记录](https://github.com/yuuuiv/SumBuddy/releases)
 
+## 1.13.0 更新
+
+- 资产页可直接打开持仓分析。勾选币种后，可合并折算为人民币或按原币分图查看类型占比，两种视图都包含现金和活期。
+- 持仓图采用固定分类配色，支持动态切换和点选。补齐朋友往来进退、页面返回、首页记账口径和估值日历切换动效，支持系统减少动态效果。
+
 ## 1.12.9 更新
 
 - 已匹配的普通收支只改分类时，仅更新收支流水 V 列。组合支付、应收抵扣和手机缺少历史汇率的外币流水也能同步分类。

@@ -11,7 +11,7 @@ const PerformanceUI=(()=>{
  const monthEnd=d=>iso(+d.slice(0,4),+d.slice(5,7),0);
  const cap=d=>d>L.day()?L.day():d;
  const wide=(name,v)=>'<div class="spread"><span>'+esc(name)+'</span><strong class="num">'+v+'</strong></div>';
- let state,source,prices,today,firstDay,cache=new Map(),cash=false,selected='';
+ let state,source,prices,today,firstDay,cache=new Map(),native=false,excluded=new Set(),selected='';
  const since=d=>d<firstDay?firstDay:d;
  function reset(){state={day:L.day(),start:L.day(),end:L.day(),month:mon(L.day()),preset:0,tab:0,rate:false,scope:0}}
  function prepare(){
@@ -120,7 +120,7 @@ const PerformanceUI=(()=>{
    return '无当日记录';
  }
  function strip(name,options,active,cls='perfTabs'){
-   return '<div class="'+cls+'" role="group">'+options.map((label,i)=>!label?'':'<button type="button" data-act="'+name+'" data-id="'+i+
+   return '<div class="'+cls+'" role="group">'+(cls==='pseg'?'<i aria-hidden="true" class="segThumb at'+active+'"></i>':'')+options.map((label,i)=>!label?'':'<button type="button" data-act="'+name+'" data-id="'+i+
      '" aria-pressed="'+(i===active)+'">'+esc(label)+'</button>').join('')+'</div>';
  }
  function display(v,compact){
@@ -227,7 +227,7 @@ const PerformanceUI=(()=>{
      '<p>单利年化＝期间变动额 ÷ 期初金额 × 365 ÷ 区间自然日数。全账本优先用前日净资产。缺少完整快照时，用邻近快照或当前净资产，按已知流水和估值变动推算期初，缺失的牌价、收支或估值会影响估算。全账本含交易的日期仍按期初净资产折算。汇率用期初各币种净额折人民币后绝对值之和，其余分类用期初市值。A 股含可识别的券商现金。短期年化可能很大，不能预测未来收益。资料不足时显示横线。</p></details></div>';
  }
 
- const palette=['#5966bf','#28a28c','#e89a54','#9a76c6','#52a0d0','#d46a74','#91b156','#a17b61','#8093a6','#c39849'];
+ const palette={'银行理财':'#4355cc','A 股':'#00876a','定存':'#ee7818','余额宝':'#af42b6','基金':'#159ece','美股':'#d53450','现金及活期':'#d4aa19','货币基金':'#78a634','其他投资':'#677589'};
  function walletRows(items){
    return items.map(w=>'<div class="walletPiece"><div class="spread"><span>'+esc(w.fund)+'</span><b class="num">'+money(w.amount)+'</b></div>'+
      '<small>'+esc(w.date)+' · 七日年化 '+w.annual.toFixed(4)+'%</small></div>').join('');
@@ -238,7 +238,7 @@ const PerformanceUI=(()=>{
    return '<details class="wallet"><summary>余额宝 · 已含在账户</summary>'+items.map(x=>wide(x.name,money(x.value))+walletRows(x.wallet)).join('')+
      '<small>金额按截图日列示，七日年化不作当日入账依据。</small></details>';
  }
- function holding(x,total){
+ function holding(x,total,c){
    const t=x.t,b=t?.purchase||x.origin;
    let info='';
    if(t)info='<small class="fund">'+esc(t.c)+' · '+Dashboard.units(t,x.ccy)+'</small>';
@@ -258,33 +258,52 @@ const PerformanceUI=(()=>{
        '<small>'+x.term.start+' 至 '+x.term.end+'</small>';
    }
    if(x.wallet?.length)info+=walletRows(x.wallet);
-   return '<article class="assetPart"><div class="posTop"><strong class="wrap">'+esc(x.name)+'</strong><b class="num">'+money(x.cny)+'</b></div>'+
-     '<div class="spread"><small>'+esc(x.bank||'')+(x.ccy!=='CNY'?' · '+money(x.value,x.ccy):'')+'</small><small>占比 '+(x.cny*100/total).toFixed(2)+'%</small></div>'+info+'</article>';
+   return '<article class="assetPart"><div class="posTop"><strong class="wrap">'+esc(x.name)+'</strong><b class="num">'+money(c?x.value:x.cny,c||'CNY')+'</b></div>'+
+     '<div class="spread"><small>'+esc(x.bank||'')+(!c&&x.ccy!=='CNY'?' · '+money(x.value,x.ccy):'')+'</small><small>占比 '+((c?x.value:x.cny)*100/total).toFixed(2)+'%</small></div>'+info+'</article>';
  }
  function allocation(){
-   const {groups,total}=R.allocation(m,cash);
+   const all=R.allocation(m,true),rows=all.groups.flatMap(g=>g.rows);
+   const currencies=[...new Set(rows.map(x=>x.ccy))].sort((a,b)=>(a==='CNY'?-1:b==='CNY'?1:a.localeCompare(b)));
+   const chosen=currencies.filter(c=>!excluded.has(c));
    const top=head('持仓分析',btn('portfolio','持仓明细'))+
-     '<div class="portfolioScope">'+strip('cashScope',['仅投资','含现金及活期'],+cash,'pseg')+'</div>';
-   if(!total)return top+empty('暂无可分析的资产');
-   const focus=groups.find(x=>x.key===selected);
-   let offset=0;
-   const arcs=groups.map(({key,total:value},i)=>{
-     const size=value*100/total,chosen=!focus||focus.key===key;
-     const arc='<circle cx="80" cy="80" r="65" pathLength="100" fill="none" stroke="'+palette[i]+'" stroke-width="'+
-       (focus?.key===key?22:17)+'" stroke-dasharray="'+Math.max(.02,size-Math.min(.35,size*.1))+' 100" stroke-dashoffset="'+(-offset)+
-       '" opacity="'+(chosen?1:.35)+'" transform="rotate(-90 80 80)" data-act="pickAsset" data-id="'+i+'"/>';
-     offset+=size;return arc;
-   }).join('');
-   const rows=groups.map(({key,total:v},i)=>'<button class="assetKey" data-act="pickAsset" data-id="'+i+'" aria-pressed="'+(focus?.key===key)+'">'+
-     '<svg viewBox="0 0 12 12"><rect width="12" height="12" rx="3" fill="'+palette[i]+'"/></svg><span>'+esc(key)+'</span>'+
-     '<b>'+money(v)+'</b><small>'+(100*v/total).toFixed(2)+'%</small></button>').join('');
-   const name=cash?'资产合计':'投资合计';
-   return top+'<section class="card distribution"><div class="spread"><strong>按类型分布</strong><small>折合人民币</small></div>'+
-     '<div class="assetRing"><svg viewBox="0 0 160 160" role="img" aria-label="持仓类型占比">'+arcs+'</svg>'+
-     btn('allAssets','<small>'+esc(focus?.key||name)+'</small><strong class="num">'+money(focus?.total??total)+'</strong><small>'+
-       (focus?(100*focus.total/total).toFixed(2)+'% · 全部':groups.length+' 类资产')+'</small>','ringCenter')+'</div>'+rows+'</section>'+
-     '<p class="hint">按当前市值统计，不含负债和往来。余额宝、定存只计一次。点选类型查看明细。</p>'+
-     (focus?[focus]:groups).map(g=>title(esc(g.key),'<span class="num">'+money(g.total)+'</span>')+list(g.rows.map(x=>holding(x,total)).join(''))).join('');
+     '<div class="portfolioScope">'+strip('cashScope',['折合人民币','原币种'],+native,'pseg')+'</div>';
+   if(!currencies.length)return top+empty('暂无可分析的资产');
+   const controls='<div class="currencyPick" role="group" aria-label="选择币种">'+
+     currencies.map(c=>'<button data-act="pickCurrency" data-id="'+esc(c)+'" aria-pressed="'+chosen.includes(c)+'"><i aria-hidden="true"></i>'+esc(c)+'</button>').join('')+
+     (currencies.length>1?chosen.length<currencies.length?btn('allCurrencies','全选'):btn('clearCurrencies','清空'):'')+'</div>';
+   const panels=native?chosen:[''];
+   const cards=panels.map(c=>{
+     const groups=all.groups.map(g=>{
+       const items=g.rows.filter(x=>c?x.ccy===c:chosen.includes(x.ccy));
+       const sum=L.round(items.reduce((s,x)=>s+(c?x.value:x.cny),0));
+       return {key:g.key,total:sum,rows:items};
+     }).filter(g=>g.total>0).sort((a,b)=>b.total-a.total);
+     const total=L.round(groups.reduce((s,g)=>s+g.total,0));
+     if(!total)return '';
+     const id=g=>(c||'base')+'-'+g.key;
+     const format=v=>money(v,c||'CNY');
+     const focus=groups.find(g=>id(g)===selected);
+     let offset=0;
+     const arcs=groups.map(g=>{
+       const size=g.total*100/total,active=g===focus;
+       const arc='<circle cx="80" cy="80" r="65" pathLength="100" fill="none" stroke="'+palette[g.key]+'" stroke-width="'+
+         (active?24:19)+'" stroke-dasharray="'+(size-(groups.length===1?0:Math.min(.48,size*.12)))+' 100" stroke-dashoffset="'+(-offset)+
+         '" opacity="'+(!focus||active?1:.28)+'" transform="rotate(-90 80 80)" data-act="pickAsset" data-id="'+esc(id(g))+'"/>';
+       offset+=size;return arc;
+     }).join('');
+     const legend=groups.map(g=>'<button class="assetKey" data-act="pickAsset" data-id="'+esc(id(g))+'" aria-pressed="'+(focus===g)+'">'+
+       '<svg viewBox="0 0 12 12"><rect width="12" height="12" rx="3" fill="'+palette[g.key]+'"/></svg><span>'+esc(g.key)+'</span>'+
+       '<b>'+format(g.total)+'</b><small>'+(100*g.total/total).toFixed(2)+'%</small></button>').join('');
+     const label=c?esc(c)+' 持仓':chosen.length===currencies.length?'全部资产':'所选资产';
+     const details=(focus?[focus]:groups).map(g=>title(esc(g.key),'<span class="num">'+format(g.total)+'</span>')+list(g.rows.map(x=>holding(x,total,c)).join(''))).join('');
+     return {details,chart:'<section class="card distribution"><div class="spread"><strong>'+label+'</strong><small>含现金及活期</small></div>'+
+       '<div class="assetRing"><svg viewBox="0 0 160 160" role="img" aria-label="'+label+'类型占比">'+arcs+'</svg>'+
+       btn('allAssets','<small>'+esc(focus?.key||c||'折合人民币')+'</small><strong class="num">'+format(focus?.total??total)+'</strong><small>'+
+       (focus?(100*focus.total/total).toFixed(2)+'% · 全部':groups.length+' 类资产')+'</small>','ringCenter')+'</div>'+legend+'</section>',c,focus};
+   }).filter(Boolean);
+   return top+controls+(cards.length?cards.map(x=>x.chart).join('')+
+     '<p class="hint">'+(native?'各币种独立计算占比。':'按所选币种折合人民币计算占比。')+'不含负债和往来。点击扇区或类型查看明细。</p>'+
+     cards.filter(x=>!selected||x.focus).map(x=>(x.c?'<h2>'+esc(x.c)+' 明细</h2>':'')+x.details).join(''):empty('请选择要查看的币种'));
  }
  function choose(start,end,preset=-1){
    if(!Market.validDate(start)||!Market.validDate(end)||start>end||end>today||R.span(start,end)>1095)throw Error('请选择不超过三年且不晚于今天的区间');
@@ -292,14 +311,14 @@ const PerformanceUI=(()=>{
    Object.assign(state,{start,end,preset,month:mon(end)});
  }
  function act(k,d){
-   if(k==='allocation'){cash=false;selected='';goto('allocation');return true}
+   if(k==='allocation'){native=false;excluded.clear();selected='';goto('allocation');return true}
    if(page==='allocation'){
-     if(k==='cashScope'){cash=!!+d;selected=''}
-     else if(k==='allAssets')selected='';
-     else if(k==='pickAsset'){
-       const name=R.allocation(m,cash).groups[+d]?.key;
-       selected=selected===name?'':name;
-     }else return false;
+     if(k==='cashScope')native=!!+d;
+     else if(k==='pickCurrency')excluded.has(d)?excluded.delete(d):excluded.add(d);
+     else if(k==='allCurrencies')excluded.clear();
+     else if(k==='clearCurrencies')excluded=new Set(R.allocation(m,true).groups.flatMap(g=>g.rows.map(x=>x.ccy)));
+     else if(!['allAssets','pickAsset'].includes(k))return false;
+     selected=k==='pickAsset'&&selected!==d?d:'';
      goto(page,false);return true;
    }
    if(page!=='valuation')return false;

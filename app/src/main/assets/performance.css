@@ -31,9 +31,12 @@
 .calNav svg{width:16px;height:16px}
 .monthJump{position:relative;min-height:42px;cursor:pointer}
 .monthJump input{position:absolute;inset:0;opacity:0;margin:0;min-width:0;height:100%;width:100%}
+.pseg{position:relative;isolation:isolate}
+.pseg .segThumb{position:absolute;inset:3px auto 3px 3px;width:calc(50% - 3px);border-radius:8px;background:var(--sheet);box-shadow:0 1px 4px #13244d1a;pointer-events:none}
+.pseg .segThumb.at1{left:50%}
 .pseg{background:var(--field);border-radius:10px;padding:3px}
 .pseg button{font-size:12px;min-height:29px;padding:0 9px;border-radius:8px}
-.pseg button[aria-pressed=true]{color:var(--blue);background:var(--sheet);box-shadow:0 1px 4px #13244d1a;font-weight:650}
+.pseg button[aria-pressed=true]{color:var(--blue);font-weight:650}
 .pgrid{display:grid;gap:3px;text-align:center}
 .pgrid.seven{grid-template-columns:repeat(7,minmax(0,1fr))}
 .pgrid.five{grid-template-columns:repeat(5,minmax(0,1fr))}
@@ -73,6 +76,13 @@
 .portfolioScope{display:flex;justify-content:center;margin:0 0 12px}
 .portfolioScope .pseg{flex:1;max-width:390px;background:var(--tint)}
 .portfolioScope button{font-size:14px;min-height:36px}
+.portfolioScope .pseg button{flex:1 1 50%;min-height:38px;font-size:14px}
+.currencyPick{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 14px}
+.currencyPick [data-act=pickCurrency]{gap:5px;min-height:36px;border:1px solid var(--line);background:var(--sheet);color:var(--muted);border-radius:20px;padding:0 11px;font:600 13px var(--num)}
+.currencyPick i{width:13px;height:13px;border:1px solid currentColor;border-radius:4px;display:grid;place-items:center}
+.currencyPick [aria-pressed=true]{background:var(--tint);color:var(--blue);border-color:currentColor}
+.currencyPick [aria-pressed=true] i:after{content:"";width:6px;height:3px;border:solid currentColor;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+.distribution+.distribution{margin-top:14px}
 .assetRing{width:clamp(190px,56vw,240px);margin:10px auto 14px;position:relative;aspect-ratio:1}
 .assetRing svg{width:100%;height:100%;display:block;stroke:none;stroke-linecap:butt}
 .assetRing circle{cursor:pointer;stroke-linecap:butt}

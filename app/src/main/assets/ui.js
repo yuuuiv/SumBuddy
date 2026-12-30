@@ -109,7 +109,7 @@ function goto(p,top=true,tabClick=false,forward=false){
     window.scrollTo({top:point.y,left:0,behavior:'instant'});
   }else if(top)window.scrollTo({top:0,left:0,behavior:'instant'});
  if(p==='settings')size();
- Motion.show(point&&!tabClick?null:prior,p);
+ Motion.show(prior,p);
  if([`assets`,`home`,`quotes`,`portfolio`,`valuation`].includes(p))setTimeout(Pricing.check,50);
  if(p==='valuation')setTimeout(()=>Pricing.historyRequest(),120);
 }
@@ -581,7 +581,7 @@ function act(a,d,button=null){
  case 'flowBasis':
    if(!bases.includes(d)||basisMode===d)return;
    basisMode=d;limit=50;
-   if(page==='home'){$('#cashFlow').outerHTML=Dashboard.flow();return}
+   if(page==='home'){const before=Motion.capture(page,page);$('#cashFlow').outerHTML=Dashboard.flow();Motion.show(before,page);return}
    if(d==='收付实现'){if(range.type==='闲鱼待收')range.type='';if(['应收款','应付款','闲鱼待收'].includes(range.account))range.account=''}
    return goto('history',false);
  case 'draftBasis':{

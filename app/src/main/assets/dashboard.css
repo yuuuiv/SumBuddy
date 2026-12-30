@@ -59,7 +59,7 @@
 .orderParts .projection{margin:1px 0 14px}
 .salesSummary .projection{margin:8px 0 12px}
 .dailyMove,.dueHead,.dueItem{width:100%;font-size:14px;font-weight:500;text-align:left;min-height:43px}
-.dueHead+.dailyMove,.dueItem+.dueItem,.dueHead+.dueItem,.changeLine+.changeLine,.held+.held{border-top:1px solid var(--line)}
+.dueHead+.dueHead,.dueHead+.dailyMove,.dueItem+.dueItem,.dueHead+.dueItem,.changeLine+.changeLine,.held+.held{border-top:1px solid var(--line)}
 .wealthHome .projection{margin-bottom:3px}
 .wealthHome .dailyMove{min-height:44px}
 .trendIcon{display:inline-flex}

@@ -46,7 +46,12 @@ const Motion=(()=>{
    const basis=button?.closest('.basisBar'),row=basis?.closest('[data-index]')?.dataset.index;
    const field=basis?.parentElement.querySelector('.basisBar ~ .two');
    const fieldOffset=field?field.getBoundingClientRect().top-basis.getBoundingClientRect().bottom:null;
-   return {from,intent,fieldOffset,tab:track($('.navCursor')),row,basis:track(basis?.querySelector('.basisThumb')),
+   const arcs=new Map();
+   if(from==='allocation'&&to===from)for(const el of view.querySelectorAll('.assetRing circle')){
+     const css=getComputedStyle(el);
+     arcs.set(el.dataset.id,{strokeDasharray:css.strokeDasharray,strokeDashoffset:css.strokeDashoffset,opacity:css.opacity,strokeWidth:css.strokeWidth});
+   }
+   return {from,intent,pressedId:button?.dataset.id,arcs,segment:track(button?.closest('.pseg')?.querySelector('.segThumb')),fieldOffset,tab:track($('.navCursor')),row,basis:track(basis?.querySelector('.basisThumb')),
      filters:from==='history'&&to===from&&!!$('.conditions')};
  }
  function moveBasis(state){
@@ -62,7 +67,7 @@ const Motion=(()=>{
      play(other,[{color:next},{color:old}],190);
    }
    if(state.row==null){
-     play($('#matches'),[{opacity:.32,transform:'translateY(4px)'},{opacity:1,transform:'none'}],245);
+     play($('#matches')||$('#cashFlow .flowRead'),[{opacity:.32,transform:'translateY(4px)'},{opacity:1,transform:'none'}],245);
    }else{
      const fields=Array.from(card.children).slice(Array.from(card.children).indexOf(bar)+1);
      const hint=fields[0]?.classList.contains('hint')?fields.shift():null;
@@ -83,14 +88,34 @@ const Motion=(()=>{
    const list=$('#matches .list');
    if(list)shift(list,prev-list.getBoundingClientRect().top);
  }
+ function charts(state){
+   for(const el of view.querySelectorAll('.assetRing circle')){
+     const prior=state.arcs.get(el.dataset.id);
+     const css=getComputedStyle(el);
+     const end={strokeDasharray:css.strokeDasharray,strokeDashoffset:css.strokeDashoffset,opacity:css.opacity,strokeWidth:css.strokeWidth};
+     play(el,[prior||{strokeDasharray:'0px 100px',strokeDashoffset:'0px',opacity:.1,strokeWidth:'14px'},end],prior?360:580);
+   }
+   for(const el of view.querySelectorAll('.ringCenter'))reveal(el,0,4,0,240);
+ }
  function show(state,to){
    if(!state)return;
    const {from,intent,tab,filters}=state;
+   if(to==='allocation')charts(state);
+   if(state.segment)glide($('.segThumb'),state.segment);
    const current=$('.navCursor');
    if(current&&tab)glide(current,tab);
    if(from===to&&state.basis&&['flowBasis','draftBasis'].includes(intent)){moveBasis(state);return}
    if(from===to){
-     if(to==='history'){
+     if(to==='allocation'){
+       if(intent==='cashScope')reveal($('.distribution'),12,0);
+       if(intent==='pickCurrency'){
+         const chip=Array.from(view.querySelectorAll('.currencyPick button')).find(el=>el.dataset.id===state.pressedId);
+         play(chip,[{transform:'scale(.92)'},{transform:'scale(1.04)'},{transform:'none'}],260);
+       }
+     }else if(to==='valuation'&&/^(perf|moveMonth|pickPeriod|usLive)/.test(intent)){
+       reveal($('.pgrid')||$('.perfCal'),0,6);
+       reveal($('.perfHero'),0,4);
+     }else if(to==='history'){
        const open=$('.conditions');
        if(open&&!filters)unfold(open);
        if(!!open!==filters)shift($('#matches'),open?-60:60);
@@ -106,12 +131,13 @@ const Motion=(()=>{
      return;
    }
    if(current&&tab){
-     play(view,[{opacity:.54},{opacity:1}],185);
+     if(intent==='openPeers'||intent==='back'||intent==='homeHistory')reveal(view,intent==='back'?-22:22,0,0,275);
+     else play(view,[{opacity:.54},{opacity:1}],185);
      return;
    }
    if(current)play(nav,[{opacity:.6},{opacity:1}],150);
    const direction=['back','cancelImport','edit','discard'].includes(intent)?-1:1;
-   if(to==='settings')return;
+   if(intent==='back'||to==='settings'){reveal(view,intent==='back'?-18:18,0,0,245);return}
    const reviewing=['review','localReview','restore'].includes(to);
    const saved=intent==='commit'||intent==='restore'||intent==='localCommit';
    const items=Array.from(to==='unlock'&&$('.start')?$('.start').children:view.children);

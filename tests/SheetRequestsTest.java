@@ -56,6 +56,30 @@ public final class SheetRequestsTest {
         row.getJSONObject(2).getJSONObject("userEnteredValue").put("numberValue",10);
         row.getJSONObject(5).put("userEnteredValue",new JSONObject().put("formulaValue","=1"));
         refused(memo,f);
+        try{SheetRequests.prepare(q->f,memo);throw new AssertionError();}
+        catch(SheetRequests.Invalid ex){
+            if(!ex.getMessage().contains("收支流水 第 39 行")||!ex.getMessage().contains("F 列"))throw ex;
+        }
+        JSONObject cell=row.getJSONObject(5).put("note","preserve separately");
+        refused(memo,f);
+        cell.remove("userEnteredValue");
+        refused(memo,f);
+        prior.put("memo","old memo");
+        cell.put("userEnteredValue",new JSONObject().put("stringValue","old memo"));
+        JSONObject patch=SheetRequests.prepare(q->f,memo).getJSONObject(2).getJSONObject("updateCells");
+        if(!"userEnteredValue".equals(patch.getString("fields"))||patch.getJSONObject("start").getInt("columnIndex")!=5
+                ||patch.toString().contains("preserve separately")||!patch.toString().contains("=literal"))throw new AssertionError();
+        cell.put("chipRuns",new JSONArray());refused(memo,f);cell.remove("chipRuns");
+        prior.put("memo","stale");refused(memo,f);
+        prior.put("memo","");cell.remove("userEnteredValue");cell.remove("note");
+        prior.put("ccy","USD").put("bookFx",Math.nextDown(6.5432));
+        next.put("ccy","USD").put("bookFx",6.5432);
+        if(SheetRequests.prepare(q->f,memo).length()!=4)throw new AssertionError();
+        next.put("bookFx",6.543200001);
+        refused(memo,f);
+        next.put("bookFx",6.5432);
+        row.getJSONObject(5).put("effectiveValue",new JSONObject().put("stringValue","spill"));
+        refused(memo,f);
         JSONObject t=new JSONObject().put("kind","tx").put("row",39).put("id","XY-"+id).put("amount",19.88).put("date",46384)
              .put("account","电子钱包").put("type","收入").put("target","").put("memo","=should remain literal");
         JSONObject o=new JSONObject().put("kind","change").put("id",id).put("row",43).put("status","已到账").put("received",19.88)

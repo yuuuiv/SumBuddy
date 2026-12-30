@@ -4,6 +4,11 @@ Sum 是合计，Buddy 是搭子。SumBuddy 是一个 Android 记账工具，可�
 
 [下载最新版 SumBuddy.apk](https://github.com/yuuuiv/SumBuddy/releases/latest/download/SumBuddy.apk) · [版本记录](https://github.com/yuuuiv/SumBuddy/releases)
 
+## 1.12.8 更新
+
+- 修复编辑已有纯文字备注时，单元格附带的独立批注会阻止整批同步的问题。仅更新文字并保留批注，公式、智能芯片、受保护区域和已变化的原值仍会拦截。
+- 同步校验失败时提示相关工作表、行号和可定位的列。外币流水更正与预览统一按九位小数比较汇率，避免浮点尾差导致误报。
+
 ## 1.12.7 更新
 
 - 全账本日历按区间自然日计算单利年化。缺前日完整净资产时，使用邻近快照或当前净资产，按已知收支和估值变动推算并标注估算。

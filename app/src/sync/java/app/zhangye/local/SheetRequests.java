@@ -8,9 +8,12 @@ final class SheetRequests {
     private static final String TX="收支流水", XY="闲鱼待收货款", FR="朋友往来", SUB="订阅计划";
     interface Read { JSONObject get(String query)throws Exception; }
     static final class Invalid extends IOException {
-        Invalid(){super("目标行、订单配对或表格结构有变化，未写入。请重新核对。");}
+        Invalid(){this("数据与预览或模板不符");}
+        Invalid(String reason){super(reason+"，本次未写入。请重新读取差异。");}
+        Invalid(String where,Invalid cause){super(where+" · "+cause.getMessage(),cause);}
     }
     private static void check(boolean ok)throws Invalid {if(!ok)throw new Invalid();}
+    private static void check(boolean ok,String reason)throws Invalid {if(!ok)throw new Invalid(reason);}
     private static String enc(String s)throws Exception{return URLEncoder.encode(s,"UTF-8");}
     private static JSONObject pos(int s,int r,int c)throws Exception{
         return new JSONObject().put("sheetId",s).put("rowIndex",r-1).put("columnIndex",c-1);
@@ -92,7 +95,7 @@ final class SheetRequests {
             JSONObject guard=protect.getJSONObject(k),area=guard.optJSONObject("range");
             if(guard.optBoolean("warningOnly"))continue;
             check(area!=null&&(row<=area.optInt("startRowIndex")||row>area.optInt("endRowIndex",999999)||
-                col<area.optInt("startColumnIndex")||col>=area.optInt("endColumnIndex",999999)));
+                col<area.optInt("startColumnIndex")||col>=area.optInt("endColumnIndex",999999)),"第 "+row+" 行 "+(char)(65+col)+" 列受保护");
         }
     }
     private static void copy(JSONArray requests,int sheet,int row,int c,int end,String mode)throws Exception{
@@ -110,7 +113,8 @@ final class SheetRequests {
         String id=op.getString("id");
         check(id.equals(old.getString("id"))&&id.equals(next.getString("id"))&&!id.startsWith("XY-")&&
               cells.length()>15&&id.equals(cells.getJSONObject(15).getJSONObject("userEnteredValue").getString("stringValue")));
-        check(currency(old).equals(currency(next))&&old.optDouble("bookFx",1)==next.optDouble("bookFx",1));
+        check(currency(old).equals(currency(next))&&
+              Math.round(old.optDouble("bookFx",1)*1e9)==Math.round(next.optDouble("bookFx",1)*1e9),"币种或入账汇率不同");
         for(JSONObject t:new JSONObject[]{old,next}){
             check(Arrays.asList("收入","支出","退款","手续费","利息").contains(t.getString("type"))&&
                   t.optString("target").isEmpty()&&t.optString("split").isEmpty()&&t.getDouble("amount")>0);
@@ -131,8 +135,14 @@ final class SheetRequests {
             JSONObject cell=cells.optJSONObject(col);
             if(cell==null)cell=new JSONObject();
             JSONObject value=cell.optJSONObject("userEnteredValue");
-            check(!cell.has("chipRuns")&&!cell.has("note")&&(value==null?a.equals(""):
-                  equalCell(a,value.opt(a instanceof Number?"numberValue":"stringValue"))));
+            String label=(char)(65+col)+" 列";
+            // An existing literal memo and its Sheets note are independent.
+            // put() masks only userEnteredValue, leaving the note intact.
+            boolean annotatedMemo=col==5&&a instanceof String&&!a.equals("")&&b instanceof String
+                    &&value!=null&&value.has("stringValue")&&!value.has("formulaValue");
+            check(!cell.has("chipRuns")&&(!cell.has("note")||annotatedMemo),label+" 有批注或智能芯片");
+            check(value==null?a.equals("")&&!cell.has("effectiveValue"):
+                  equalCell(a,value.opt(a instanceof Number?"numberValue":"stringValue")),label+" 与预览不一致或含公式");
             put(out,sheet,row,col+1,b);
         }
     }
@@ -276,7 +286,7 @@ final class SheetRequests {
             JSONObject op=ops.getJSONObject(i);
             boolean txEdit="txEdit".equals(op.getString("kind"));
             boolean tx=txEdit||op.getString("kind").equals("tx");
-            check(unique.add(op.getString("id")));
+            check(unique.add(op.getString("id")),"待同步编号重复");
             boolean edit=op.getString("kind").equals("friendEdit");
             boolean friend=edit||op.getString("kind").equals("friend");
             int row=op.getInt("row");
@@ -315,7 +325,8 @@ final class SheetRequests {
                 JSONObject block=grid.getJSONObject(j);
                 int row=1+block.optInt("startRow");
                 JSONObject op=targets.remove(key(title,row));
-                check(op!=null);
+                check(op!=null,title+" 第 "+row+" 行与预览位置不一致");
+                try{
                 String kind=op.getString("kind");
                 boolean fresh=kind.equals("new");
                 JSONArray rows=block.optJSONArray("rowData");
@@ -359,14 +370,16 @@ final class SheetRequests {
                 }
                 for(int col=0;col<(tx?22:friend?25:16);col++){
                     if((tx&&col>=7&&col<=14)||(friend&&((col>=2&&col<=5)||(col>=10&&col<=13)||col>=18))){
-                        check(cells.getJSONObject(col).getJSONObject("userEnteredValue").has("formulaValue"));continue;
+                        JSONObject template=cells.optJSONObject(col);
+                        JSONObject input=template==null?null:template.optJSONObject("userEnteredValue");
+                        check(input!=null&&input.has("formulaValue"),(char)(65+col)+" 列缺少模板公式");continue;
                     }
                     if(!tx&&!friend&&!fresh&&col!=0&&col!=2&&col!=5&&col!=6)continue;
                     writable(protect,row,col);
                     JSONObject v=cells.optJSONObject(col);
                     if(v==null)continue;
-                    check(!v.has("note"));
-                    if(tx||friend||fresh||col==5||col==6)check(!v.has("userEnteredValue"));
+                    check(!v.has("note"),(char)(65+col)+" 列有批注");
+                    if(tx||friend||fresh||col==5||col==6)check(!v.has("userEnteredValue")&&!v.has("effectiveValue"),(char)(65+col)+" 列已有数据或公式");
                 }
                 if(friend){
                     String id=op.getString("id"),dir=op.getString("direction"),who=op.getString("person"),item=op.getString("title");
@@ -446,9 +459,14 @@ final class SheetRequests {
                         put(requests,s,row,6,op.getInt("paidOn"),op.getDouble("received"));
                     }
                 }
+                }catch(Invalid error){
+                    throw new Invalid(title+" 第 "+row+" 行",error);
+                }catch(org.json.JSONException error){
+                    throw new Invalid(title+" 第 "+row+" 行缺少预期字段或公式");
+                }
             }
         }
-        check(targets.isEmpty());
+        check(targets.isEmpty(),"未返回全部待核对行");
         for(int i=0;i<ops.length();i++){
             JSONObject x=ops.getJSONObject(i);
             boolean receipt=x.getString("kind").equals("tx")&&x.getString("id").startsWith("XY-");
@@ -464,7 +482,7 @@ final class SheetRequests {
                     count++;
                 }
             }
-            check(count==1);
+            check(count==1,"闲鱼订单与到账流水未一一配对");
         }
         return requests;
     }

@@ -20,6 +20,27 @@ const Ledger = (() => {
  function dateOK(s){return /^\d{4}-\d\d-\d\d$/.test(s)&&!isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s}
  function clean(s){return String(s??'').replace(/[\u0000-\u001F\u202A-\u202E\u2066-\u2069]/g,' ').trim()}
  function name(s){return clean(s)}
+ // Older books and rows pulled from Sheets carry the ride time in the memo.
+ // For new local entries keep it through an edit that only renames the trip.
+ function rideTime(r,saved=r.transitTime){
+   if(r.type!=='支出'||r.basis==='权责发生'||r.ccy&&r.ccy!=='CNY')return '';
+   if(!saved&&!/^上海(?:公共)?交通卡$/.test(r.account)&&!/^上海(?:公共)?交通卡/.test(r.memo))return '';
+   const note=clean(r.memo).normalize('NFKC').replace(/\s/g,'');
+   const clock=/(?:^|[^\d])((?:[01]?\d|2[0-3]):[0-5]\d:[0-5]\d)(?!\d)/;
+   const time=note.match(clock)?.[1]||String(saved||'').match(clock)?.[1];
+   return time?time.padStart(8,'0'):'';
+ }
+ function rideKey(r){
+   if(!r.account||!r.date||!(+r.amount>0))return '';
+   const time=rideTime(r);
+   return time?JSON.stringify([r.account,r.date,time,Math.round(+r.amount*100)]):'';
+ }
+ function checkRide(history,r,old){
+   const key=rideKey(r);
+   if(!key||old&&key===rideKey(old))return;
+   requireThat(!history.some(x=>x!==r&&x.date===r.date&&x.account===r.account&&rideKey(x)===key),
+     r.date+' '+rideTime(r)+' 的交通卡消费已在流水或本次草稿中，请勿重复记账');
+ }
  // Friends keep a signed CNY book balance. Original units are carried separately.
  function exchange(m,ccy,manual){
    if(ccy==='CNY')return 1;
@@ -169,6 +190,8 @@ const Ledger = (() => {
    requireThat(r.memo.length<=200,'备注请缩短到 200 字以内');
    requireThat(!input.ccy||input.ccy===acct.ccy,'币种与账户不符，请重新选择账户');
    r.ccy=acct.ccy;r.amount=amount(input.amount,r.ccy);
+   const time=rideTime(r,input.transitTime);
+   if(time)r.transitTime=time;
    const balanceRate=accrual?1:quotes().activeFX(m,acct);
    const transfer=['转账','还款'].includes(r.type);
    const fields=archive||transfer?{}:fxFields(m,r.ccy,input);
@@ -261,7 +284,13 @@ const Ledger = (() => {
    if(!m.usedIds)m.usedIds=new Set(m.history.flatMap(h=>[h.id,h.sheetId||h.id]));
    requireThat(!m.usedIds.has(id)&&!m.usedIds.has(r.sheetId),'该编号已经入账');
    m.usedIds.add(id);m.usedIds.add(r.sheetId);
-   if(!archive&&m.history.some(x=>x.date===r.date&&x.amount===r.amount&&((x.account===r.account&&x.type===r.type)||(x.account==='组合支付')||(isXY&&x.type==='收入'))))warnings.push('当天有同金额的相似流水，请排除重复');
+   if(!archive&&m.history.some(x=>{
+     if(x.date!==r.date||x.amount!==r.amount)return false;
+     if(x.account==='组合支付'||isXY&&x.type==='收入')return true;
+     if(x.account!==r.account||x.type!==r.type)return false;
+     const other=time&&rideTime(x);
+     return !other||time===other;
+   }))warnings.push('当天有同金额的相似流水，请排除重复');
    if(!archive&&m.history.some(x=>x.account==='组合支付'&&x.date===r.date&&x.memo.includes(String(r.amount))))warnings.push('历史组合支付中有这笔金额，请勿重复登记');
    if(!accrual)change(acct,sign*r.amount);
    if(!accrual&&!['转账','还款'].includes(r.type))m.cash=round(m.cash+sign*r.amount*balanceRate,100000000);
@@ -364,7 +393,11 @@ const Ledger = (() => {
  }
  function preview(db,rows,uid){
    requireThat(Array.isArray(rows)&&rows.length>0&&rows.length<=12,'一次可核对 1 到 12 条流水');
-   const current=replay(db),results=rows.map((r,i)=>apply(current,r,'ZY-'+uid+'-'+(i+1)));
+   const current=replay(db),results=rows.map((r,i)=>{
+     const result=apply(current,r,'ZY-'+uid+'-'+(i+1));
+     if(result.r.transitTime)checkRide(current.history,result.r);
+     return result;
+   });
    return {results, batch:{uid,rows:results.map(t=>t.r)},warnings:[...new Set(results.flatMap(t=>t.warnings))]};
  }
  function validate(db) {
@@ -393,6 +426,6 @@ const Ledger = (() => {
  function handoff(db){
    return {format:'zhangye.changes.v1',orders:copy(db.orders.filter(o=>o.local14||o.ship14)),demo:!!db.demo,base:db.asof,fxDate:db.fxDate,generated:day(),categoryEdits:copy(db.categoryEdits||[]),batches:db.batches.map(b=>({uid:b.uid,rows:b.rows.map(r=>({id:r.id,sheetId:r.sheetId,date:r.date,account:r.account,amount:r.amount,ccy:r.ccy,type:r.type,category:r.category||"",bookFx:r.bookFx??db.rates[r.ccy],target:r.target,memo:r.memo,split:r.split,...(r.legCcy?{legAmount:r.legAmount,legCcy:r.legCcy}:{}),order:r.order,...(r.basis?{basis:r.basis,person:r.person}:{}),...(r.accrual?{accrual:r.accrual,person:r.person}:{})}))}))};
  }
- return {types,positive,splitTypes,grouped,transferAmount,denomination,exchange,selectedRate,fxFields,feeTerms,originalUnits,fxMarker,payable,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff};
+ return {types,positive,splitTypes,grouped,transferAmount,denomination,exchange,selectedRate,fxFields,feeTerms,originalUnits,fxMarker,payable,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff,rideKey,checkRide};
 })();
 if(typeof module!=='undefined')module.exports=Ledger;

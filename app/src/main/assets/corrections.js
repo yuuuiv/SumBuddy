@@ -253,6 +253,7 @@ const Corrections=(()=>{
    const proposal=result(d,m,data,warnings,linked);
    const changed=find(proposal.after,id);
    check(changed,'原记录已变动');
+   L.checkRide(proposal.after.history,changed,old);
    check(proposal.after.history.length===m.history.length,'修改不能新增流水');
    return {...proposal,old,changed};
  }

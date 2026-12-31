@@ -44,7 +44,7 @@ function stamp(value){
  if(!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return null;
  return {date,time:h+':'+min+':'+sec};
 }
-function transitBill(s,m){
+function transitBills(s,m){
  const named=/上海(?:公共)?交通卡/.test(s),tabs=/消费记录[丨|]?充值记录/.test(s);
  const layout=tabs&&/交易记录|消费[-一]\d+\.\d\d元交易成功/.test(s);
  if(!named&&(!layout||/一卡通|交通卡|公交卡/.test(s)))return null;
@@ -52,20 +52,42 @@ function transitBill(s,m){
  const list=s.split(/充值记录|消费记录/).pop();
  if(/^(?:充值|\+)/.test(list))throw Error('这是充值记录，请选择消费记录或按转账填写');
  const parts=list.split('交易成功');
- if(/交易失败|交易关闭|已取消|已撤销|退款|处理中/.test(parts[0]))throw Error('请只截取已成功的交通卡消费');
+ const incomplete=/交易失败|交易关闭|已取消|已撤销|退款|处理中/;
+ if(incomplete.test(parts[0]))throw Error('请只截取已成功的交通卡消费');
+ const cards=m.accounts.filter(a=>/^上海(?:公共)?交通卡$/.test(a.n)&&a.ccy==='CNY'&&!a.debt);
+ const account=cards.length===1?cards[0].n:'';
+ const recorded=new Set((m.history||[]).filter(x=>x.account===account).map(L.rideKey).filter(Boolean));
+ const rides=[],seen=new Set();
  for(let i=0;i+1<parts.length;i++){
-   const row=parts[i],amount=row.match(/(?:消费[-一]?|[-一])¥?(\d{1,5}\.\d{2})元?$/)?.[1];
-   if(!amount)throw Error('请截取一笔交通卡消费，保留金额、日期和时间');
+   // Match only the amount immediately before this status and the timestamp
+   // immediately after it. A zero or a clipped row cannot shift other rides.
+   const row=parts[i].split(incomplete).pop();
+   const amount=row.match(/(?:消费[-一]?|[-一])¥?(\d{1,5}\.\d{2})元?$/)?.[1];
+   if(!amount){
+     // OCR can turn the unit after a zero fare into stray characters.
+     if(/(?:消费[-一]?|[-一])¥?0\.00.{1,2}$/.test(row))continue;
+     if(!i)throw Error('请截取一笔交通卡消费，保留金额、日期和时间');
+     continue;
+   }
    if(!+amount)continue;
    const when=stamp(parts[i+1]);
+   if(!when&&rides.length)continue;
    const time=when?.time||parts[i+1].match(/^[^元消费]{0,14}?((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)/)?.[1];
-   const cards=m.accounts.filter(a=>/^上海(?:公共)?交通卡$/.test(a.n)&&a.ccy==='CNY'&&!a.debt);
-   const account=cards.length===1?cards[0].n:'';
    const notice=[!account&&'请选择对应的交通卡账户',!when&&'请核对消费时间并补充交易日期'].filter(Boolean).join('。');
-   return {type:'支出',date:when?.date||'',amount,account,ccy:'CNY',category:'交通',
+   const ride={type:'支出',date:when?.date||'',amount,account,ccy:'CNY',category:'交通',transitTime:time||'',
      memo:'上海公共交通卡'+(time?' · '+time:''),notice};
+   const key=L.rideKey(ride);
+   const line=ride.date+'|'+time+'|'+Number(amount);
+   if(seen.has(line))continue;
+   seen.add(line);
+   if(recorded.has(key))ride.booked=true;
+   rides.push(ride);
  }
- throw Error('没有识别到成功的非零交通卡消费');
+ if(!rides.length)throw Error('没有识别到成功的非零交通卡消费');
+ // Keep an unreadable top date visible for correction. Don't silently
+ // substitute an older complete row for it.
+ const stampOf=r=>(r.date||'9999-12-31')+r.transitTime;
+ return rides.sort((a,b)=>stampOf(b).localeCompare(stampOf(a)));
 }
 function cardNumber(m,a){
  const saved=m.localCards?.find(x=>x.account===a.n);
@@ -118,7 +140,7 @@ function debitBill(s,m){
    .replace(/[A-Za-z]\d{3}[*\dA-Za-z]{4,}$/,'').replace(/[\d*]{4,}.*$/,'').slice(0,64);
  return {type:'支出',date:when?.date||'',amount,account,ccy,memo,notice:warnings.join('。')};
 }
-function parse(text,m,fromImage=false){
+function parse(text,m,fromImage=false,rideChoices=null){
  let s=String(text).normalize('NFKC').replace(/\r/g,'').replace(/[−﹣–—]/g,'-').replace(/(?<=\d),(?=\d{3}(?:\D|$))/g,'').trim();
  if(!s)throw Error('请输入一句话，或选择一张账单');
  if(fromImage){
@@ -135,8 +157,14 @@ function parse(text,m,fromImage=false){
  if(fromImage){
    const block=s.replace(/\s/g,'');
    const compact=block.replace(/帐/g,'账').replace(/(?<=\d)[·。](?=\d)/g,'.').replace(/(?<=\d),(?=\d{3}\.)/g,'');
-   const draft=debitBill(compact,m)||transitBill(compact,m);
+   const draft=debitBill(compact,m);
    if(draft)return [draft];
+   const rides=transitBills(compact,m);
+   if(rides){
+     if(rideChoices)rideChoices.push(...rides);
+     const latest=rides.find(x=>!x.booked);
+     return latest?[latest]:[];
+   }
    if(/余额宝/.test(block)&&/昨日收益|收益日期/.test(block)&&/我的攒着|我的可用/.test(block)){
      const total=block.match(/昨日收益\+?(\d{1,8}\.\d\d)(?!\d)/);
      const date=block.match(/收益日期(\d\d)[-.月](\d\d)/);

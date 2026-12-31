@@ -66,8 +66,42 @@ def run(browser, assets, width):
     assert '待披露' not in text and '部分' not in text and '沿用 '+js('L.day(-2)') in text, text
     assert '¥0.00' in text and '$0.00' in text, text
     assert js('document.documentElement.scrollWidth<=innerWidth && !m.history.length')
+    js("()=>goto('home')")
+    rides = '交易记录\n消费记录 充值记录\n'+''.join(
+        f'消费 -{amount}.00元\n交易成功 {date} {time}\n'
+        for time, amount in [('19:08:03', 4), ('18:50:08', 0), ('11:13:32', 4), ('08:30:04', 4)])
+    js("s=>receive('image',s)", rides)
+    assert js("draft.length===1 && draft[0].transitTime==='19:08:03'")
+    tap('review')
+    tap('commit')
+    assert js("page==='home' && m.history.length===1")
+    p.reload()
+    js("s=>receive('image',s)", rides)
+    assert js("draft.length===1 && draft[0].transitTime==='11:13:32'")
+    p.locator('#rideChoices summary').click()
+    choices = p.locator('#rideChoices button')
+    assert choices.count() == 3 and choices.nth(0).is_disabled()
+    assert choices.nth(1).get_attribute('aria-pressed') == 'true'
+    assert '已选 1/2 笔' in p.inner_text('#rideChoices summary')
+    choices.nth(1).click()
+    assert js("!draft.length && !document.querySelector('[data-act=review]')")
+    choices.nth(1).click()
+    if len(sys.argv) > 2:
+        p.screenshot(path=str(Path(sys.argv[2])/f'rides{width}.png'))
+    choices.nth(2).click()
+    assert js("draft.length===2 && document.documentElement.scrollWidth<=innerWidth")
+    choices.nth(1).click()
+    assert js("draft.length===1 && draft[0].transitTime==='08:30:04'")
+    choices.nth(1).click()
+    tap('review')
+    assert js("review.results.length===2 && !review.warnings.length && m.history.length===1")
+    tap('commit')
+    assert js("page==='home' && m.history.length===3 && m.accounts[0].b===488")
+    js("s=>receive('image',s)", rides)
+    assert js("page==='home' && !draft.length && m.history.length===3")
+    assert '已全部入账' in p.inner_text('#toast')
     assert not errors, errors
-    print('PASS: single bill previews, debit card matching and historical carry', width)
+    print('PASS: debit card matching, historical carry, transit picker and repeat imports', width)
     p.close()
 
 

@@ -73,6 +73,19 @@ details>summary{display:flex;align-items:center;justify-content:space-between;ga
 details>summary::-webkit-details-marker{display:none}
 details>summary:after{content:"";width:7px;height:7px;flex:none;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);margin:0 5px 3px}
 details[open]>summary:after{transform:rotate(225deg);margin-bottom:-3px}
+.rideChoices.card{padding:2px 14px}
+.rideChoices summary{font-size:15px;color:var(--ink)}
+.rideChoices summary small{margin-left:auto;font-weight:400}
+.rideChoices button{display:flex;width:100%;justify-content:flex-start;gap:8px;border-top:1px solid var(--line);font-size:14px;font-variant-numeric:tabular-nums}
+.rideChoices button time{font-weight:500}
+.rideChoices button .num{margin-left:auto}
+.rideChoices button:disabled{opacity:1;color:var(--muted)}
+.rideChoices button:disabled span:first-child{font-size:12px}
+.rideChoices button:enabled span:first-child{display:grid;place-items:center;width:19px;height:19px;border:1.5px solid var(--muted);border-radius:6px}
+.rideChoices button[aria-pressed=true]{color:var(--blue)}
+.rideChoices button[aria-pressed=true] span:first-child{background:var(--blue);border-color:var(--blue);color:var(--paper)}
+.rideChoices button svg{width:15px;height:15px;stroke-width:2.5}
+@media(max-width:350px){.rideChoices button{font-size:13px;gap:6px}.rideChoices summary small{font-size:12px}}
 .dates{display:flex;align-items:center;gap:3px;margin:5px 0}
 .dates button{font-size:14px;flex:1;border-radius:9px;color:var(--muted)}
 .dates .selected{background:var(--tint);color:var(--blue)}.dateLine{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;padding:11px 0 5px;border-bottom:1px solid var(--line)}

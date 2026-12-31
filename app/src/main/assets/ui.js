@@ -294,10 +294,40 @@ function picker(label,field,vals,now,placeholder='请选择'){
  return `<label>${label}<select data-k="${field}">${option('',placeholder,now)}${vals.map(x=>Array.isArray(x)?option(x[0],x[1],now):option(x,x,now)).join('')}</select></label>`;
 }
 const field=(title,k,v,type='text',attrs='')=>`<label>${title}<input data-k="${k}" type="${type}" value="${esc(v)}" ${attrs}></label>`;
+let rideOptions=[];
+function ridePicker(){
+ if(!rideOptions.length)return '';
+ const picked=rideOptions.filter(x=>draft.includes(x.form)).length;
+ const booked=rideOptions.filter(x=>x.ride.booked).length;
+ const open=$('#rideChoices')?.open||!draft.length;
+ return '<details class="rideChoices card" id="rideChoices"'+(open?' open':'')+'><summary>交通卡消费'+
+   '<small>已选 '+picked+'/'+(rideOptions.length-booked)+' 笔'+(booked?' · 已记 '+booked+' 笔':'')+'</small></summary>'+
+   rideOptions.map(({ride,form},i)=>{
+     const active=draft.includes(form);
+     const stamp=esc((ride.date||'日期待核')+' '+ride.transitTime);
+     const state=ride.booked?'已记':active?ic('check'):'';
+     return '<button type="button" data-act="ride" data-id="'+i+'" aria-pressed="'+active+'"'+(ride.booked?' disabled':'')+'>'+
+       '<span>'+state+'</span><time>'+stamp+'</time>'+num(+ride.amount)+'</button>';
+   }).join('')+'</details>';
+}
+function toggleRide(index){
+ const item=rideOptions[index];
+ if(!item||item.ride.booked)return;
+ const pos=draft.indexOf(item.form);
+ if(pos>=0)draft.splice(pos,1);
+ else{
+   if(draft.length>=12)return toast('一次最多核对 12 笔');
+   const after=rideOptions.slice(index+1).find(x=>draft.includes(x.form));
+   draft.splice(after?draft.indexOf(after.form):draft.length,0,item.form);
+ }
+ edited=true;
+ goto('edit',false);
+}
 function edit(){
  const change=RecordUI.edit(),projects=change?.available||m.friends;
  return (change?head('编辑账单'):head('核对草稿',btn('add',ic('plus')+'加一笔')))+
  (original?`<details><summary>查看识别文字</summary><pre>${esc(original)}</pre></details>`:'')+
+ ridePicker()+
  draft.map((r,i)=>{
  const regular=['收入','支出'].includes(r.type),accrual=regular&&r.basis==='权责发生';
  const xy=r.type==='闲鱼到账',fr=r.type.startsWith('往来'),split=L.splitTypes.includes(r.type);
@@ -337,7 +367,7 @@ function edit(){
 `}
  ${categoryPicker(r,i)}
   ${xy&&!change?'':field('项目或备注'+(split||accrual?' · 必填':''),'memo',r.memo,'text','maxlength="200" placeholder="如晚餐、演出票"')}</div>`;
- }).join('')+`<div id="formerror" role="alert"></div>`+btn('review',(change?'预览修改 ':'查看将发生的改动 ')+ic('next'),'primary full mt');
+ }).join('')+`<div id="formerror" role="alert"></div>`+(draft.length?btn('review',(change?'预览修改 ':'查看将发生的改动 ')+ic('next'),'primary full mt'):note('请选择要登记的消费'));
 }
 function preview(){
  if(RecordUI.edit())return RecordUI.preview();
@@ -441,10 +471,12 @@ function sample(){
  return {v:1,demo:true,asof:L.day(),fxDate:L.day(),cash:7250,rates:{CNY:1,USD:6.5},accounts:accounts.map(([n,b,debt=false,ccy='CNY'])=>({n,b,debt,ccy})),orders:[{id:'1000000000000000123',gross:40,net:39.76,fee:.24,status:'已发货',tier:'普通',title:'演示 · 海报',account:'支付宝余额'}],friends:[{person:'小夏',title:'演示 · 车票',remain:20,id:'收｜小夏｜演示车票'}],history:[],batches:[]};
 }
 
-function start(rows,img='',correction=false){
+function start(rows,img='',correction=false,rides=[]){
  if(!correction)RecordUI.clear();
  original=img;tip='';review=null;edited=false;
- draft=rows.map(r=>({date:L.day(),amount:'',type:'支出',account:'',target:'',memo:'',split:'',order:'',...r}));
+ const form=r=>({date:L.day(),amount:'',type:'支出',account:'',target:'',memo:'',split:'',order:'',...r});
+ rideOptions=rides.length>1?rides.map(ride=>({ride,form:{...form(ride),_fixed:true}})):[];
+ draft=rows.map(r=>rideOptions.find(x=>x.ride===r)?.form||form(r));
  for(const r of draft){if(r.category||correction)r._fixed=true;else setSuggestion(r,img)}
  goto('edit');
 }
@@ -453,7 +485,7 @@ function persist(data){
  if(!App.save(JSON.stringify(data)))throw Error('本机写入失败，请检查剩余空间。账本未更改');
  db=data;m=L.replay(db);
 }
-function clearDraft(){RecordUI.clear();review=null;original='';homeText='';draft=[];keyImport=null;tip=''}
+function clearDraft(){RecordUI.clear();review=null;original='';homeText='';draft=[];rideOptions=[];keyImport=null;tip=''}
 function back(){
  if(working)return true;
  if(page==='allocation'&&PerformanceUI.closeFilter())return true;
@@ -466,7 +498,7 @@ function back(){
  if(page==='mark'){markDraft=null;markEntry=null}
  if(page==='edit'){
    if(edited){goto('leave');return true}
-   RecordUI.clear();original='';draft=[];review=null;
+   RecordUI.clear();original='';draft=[];rideOptions=[];review=null;
  }
  if(['historyCode','restore','import'].includes(page)||(page==='unlock'&&db)){
    Restore.reset();goto(Navigation.previous(db?'settings':'unlock',['import','restore']));return true;
@@ -493,7 +525,11 @@ function parse(s,pic=false){
      if(page==='quotes')return toast('请选美元持仓详情或工银单日收益明细截图');
    }catch(e){return toast(e.message)}
  }
- try{const rows=Reader.parse(s,m,pic);start(rows,pic?s:'');}
+ try{
+   const rides=[],rows=Reader.parse(s,m,pic,rides);
+   if(rides.length&&!rows.length)return toast('这 '+rides.length+' 笔交通卡消费已全部入账');
+   start(rows,pic?s:'',false,rides);
+ }
  catch(e){if(pic){homeText='';start([{notice:e.message}],s)}else toast(e.message)}
 }
 function checkAck(){if($('#ack')&&!$('#ack').checked)throw Error('请先核实并勾选确认')}
@@ -598,7 +634,8 @@ function act(a,d,button=null){
    edited=true;r.basis=d;r.ccy=r.ccy||m.accounts.find(a=>a.n===r.account)?.ccy||'';r.account='';return goto('edit',false);
  }
  case 'parse':homeText=$('#entry').value;return parse(homeText);
- case 'discard':RecordUI.clear();edited=false;original='';draft=[];review=null;return goto(Navigation.previous('home',['edit','leave','review']));
+ case 'ride':return toggleRide(+d);
+ case 'discard':RecordUI.clear();edited=false;original='';draft=[];rideOptions=[];review=null;return goto(Navigation.previous('home',['edit','leave','review']));
   case 'remove':edited=true;draft.splice(+d,1);return goto('edit',false);
  case 'add':edited=true;if(draft.length>=12)throw Error('一次最多核对 12 笔');draft.push({date:L.day(),account:'',type:'支出',amount:'',memo:'',order:'',target:'',split:''});goto('edit',false);window.scrollTo(0,document.body.scrollHeight);return;
  case 'review':try{

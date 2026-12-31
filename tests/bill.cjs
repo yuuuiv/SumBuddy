@@ -37,6 +37,7 @@ const ticket=scan(tabs+last+zero+old);
 assert.deepEqual([ticket.type,ticket.amount,ticket.date,ticket.account,ticket.category,ticket.memo],
  ['支出','4.00','2026-03-02','上海交通卡','交通','上海公共交通卡 · 15:30:05']);
 assert.deepEqual(scan(tabs+zero+last+old),ticket);
+assert.deepEqual(scan(tabs+zero.replace('元','3t')+last+old),ticket);
 assert.deepEqual(scan('[ '+tabs.replace(' ',' | ')+last),ticket);
 assert.deepEqual(scan((tabs+last).replace('消费 −','一').replace('.', '·').split('').join(' ')),ticket);
 assert.equal(scan(tabs+last,book).account,'');
@@ -44,6 +45,41 @@ assert.equal(scan(tabs+last.replace('03-02','02-30')+old).date,'');
 assert.throws(()=>scan(tabs+zero));
 assert.throws(()=>scan(tabs+'充值 +30.00元 交易成功 2026-03-02 12:01:23'));
 assert.throws(()=>scan(tabs+last.replace('成功','失败')+old));
+{
+ const L=require(root+'ledger'),B=require(root+'localbook'),C=require(root+'corrections');
+ const db=B.create([{name:'上海交通卡',b:80}]);
+ const earlier=ride('4.00','09:11:56'),prior=last.replace('03-02','03-01');
+ const shot=tabs+prior+earlier+zero+last+earlier;
+ const choices=[];
+ const [newest]=R.parse(shot,L.replay(db),true,choices);
+ assert.deepEqual(choices.map(x=>x.date+' '+x.transitTime),
+  ['2026-03-02 15:30:05','2026-03-02 09:11:56','2026-03-01 15:30:05']);
+ assert.equal(newest.transitTime,'15:30:05');
+ assert.throws(()=>L.preview(db,[newest,newest],'duplicate'),/重复/);
+ const ledger=L.preview(db,[{...newest,memo:'上班'}],'one');
+ db.batches.push(ledger.batch);
+ const m=L.replay(JSON.parse(JSON.stringify(db)));
+ const next=scan(shot,m);
+ assert.equal(next.transitTime,'09:11:56');
+ assert.throws(()=>L.preview(db,[newest],'again'),/重复/);
+ assert.deepEqual(R.parse(tabs+last,m,true),[]);
+ const second=L.preview(db,[next,choices[2]],'two');
+ assert.deepEqual(second.warnings,[]);
+ db.batches.push(second.batch);
+ let after=L.replay(db);
+ assert.deepEqual(R.parse(shot,after,true),[]);
+ const id=after.history[1].id;
+ assert.throws(()=>C.saveRow(db,after,id,{...C.makeDraft(db,after,id).input,memo:newest.memo}),/重复/);
+ db.batches.pop();
+ assert.equal(scan(shot,L.replay(db)).transitTime,next.transitTime);
+ const historic={...newest,amount:4,memo:'上海交通卡 ｜ 15：30：05',transitTime:undefined};
+ assert.equal(scan(shot,{...m,history:[historic]}).transitTime,next.transitTime);
+ for(const change of [{type:'收入'},{account:'别的卡'},{amount:3},{date:'2026-03-01'},{memo:'乘车'}]){
+   assert.equal(scan(shot,{...m,history:[{...historic,...change}]}).transitTime,newest.transitTime);
+ }
+ assert.ok(L.preview(db,[{...next,transitTime:'',memo:'未注明时间'}],'unknown').warnings.length);
+ console.log('PASS latest unbooked ride, precise duplicate checks across history, preview, edits and undo');
+}
 
 const message=['动账通知 我要转账','2026/03/03 00:01','借记卡动账提醒','交易金额（人民币）',
  '支出 128.50','交易账号/卡号：尾号 1001','交易时间：2026年03月02日 23:59:11','交易类型：网上快捷支付',

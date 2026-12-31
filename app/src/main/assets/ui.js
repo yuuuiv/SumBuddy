@@ -252,9 +252,7 @@ function checkBalances(){
 }
 let bankIndex=-1;
 function cardNumber(a){
- const saved=db.localCards?.find(x=>x.account===a.n);
- const digits=String(saved?saved.number:(a.cardNumber||'')).replace(/[\s-]/g,'');
- return /^\d{12,19}$/.test(digits)?digits:'';
+ return Reader.cardNumber(db,a);
 }
 function accountRow(a,i){
  const digits=cardNumber(a);
@@ -268,7 +266,7 @@ function bankCard(){
  return head('账户详情')+list(slot('账户',esc(a.n))+slot(a.debt?'待还':'余额',num(a.b,a.ccy)))+
   (a.debt?Dashboard.ruleLink(a,bankIndex):'')+
   `<div class="card mt"><label>银行卡号（选填）<input id="cardNumber" class="cardDigits" value="${cardNumber(a)}" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="输入完整卡号"></label>
-  <p class="hint">保存后在资产页显示完整卡号。清空后保存可移除。</p></div>`+
+  <p class="hint">保存后显示完整卡号，识别借记卡消费时按尾号匹配。清空后保存可移除。</p></div>`+
   note('仅保存在本机加密账本和加密备份中，不参与 Google 表格同步或变更导出。请勿填写密码或安全码。')+
   rowActions('back','saveCard','保存')+
   (rows.length?title('账户流水','<small>'+rows.length+' 笔</small>')+list(rows.map(r=>item(r)).join('')):'');

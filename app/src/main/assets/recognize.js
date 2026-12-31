@@ -36,6 +36,88 @@ function walletPayment(text,m){
  const certain=/^(?:可用|攒着|攢著)?[〉»→、.]*$/.test(clean);
  return {name:certain?name:'',label:saved?'余额宝攒着':'余额宝',certain};
 }
+// Only read the time beside the transaction, never a notification or status bar.
+function stamp(value){
+ const match=value.match(/^:?(20\d\d)[年./一-](\d{1,2})[月./一-](\d{1,2})日?([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?!\d)/);
+ if(!match)return null;
+ const [,y,m,d,h,min,sec]=match,date=y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0');
+ if(!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return null;
+ return {date,time:h+':'+min+':'+sec};
+}
+function transitBill(s,m){
+ const named=/上海(?:公共)?交通卡/.test(s),tabs=/消费记录[丨|]?充值记录/.test(s);
+ const layout=tabs&&/交易记录|消费[-一]\d+\.\d\d元交易成功/.test(s);
+ if(!named&&(!layout||/一卡通|交通卡|公交卡/.test(s)))return null;
+ if(!tabs&&!/消费记录|消费[-一]/.test(s))return null;
+ const list=s.split(/充值记录|消费记录/).pop();
+ if(/^(?:充值|\+)/.test(list))throw Error('这是充值记录，请选择消费记录或按转账填写');
+ const parts=list.split('交易成功');
+ if(/交易失败|交易关闭|已取消|已撤销|退款|处理中/.test(parts[0]))throw Error('请只截取已成功的交通卡消费');
+ for(let i=0;i+1<parts.length;i++){
+   const row=parts[i],amount=row.match(/(?:消费[-一]?|[-一])¥?(\d{1,5}\.\d{2})元?$/)?.[1];
+   if(!amount)throw Error('请截取一笔交通卡消费，保留金额、日期和时间');
+   if(!+amount)continue;
+   const when=stamp(parts[i+1]);
+   const time=when?.time||parts[i+1].match(/^[^元消费]{0,14}?((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)/)?.[1];
+   const cards=m.accounts.filter(a=>/^上海(?:公共)?交通卡$/.test(a.n)&&a.ccy==='CNY'&&!a.debt);
+   const account=cards.length===1?cards[0].n:'';
+   const notice=[!account&&'请选择对应的交通卡账户',!when&&'请核对消费时间并补充交易日期'].filter(Boolean).join('。');
+   return {type:'支出',date:when?.date||'',amount,account,ccy:'CNY',category:'交通',
+     memo:'上海公共交通卡'+(time?' · '+time:''),notice};
+ }
+ throw Error('没有识别到成功的非零交通卡消费');
+}
+function cardNumber(m,a){
+ const saved=m.localCards?.find(x=>x.account===a.n);
+ const digits=String(saved?saved.number:(a.cardNumber||'')).replace(/[\s-]/g,'');
+ return /^\d{12,19}$/.test(digits)?digits:'';
+}
+function cardAccount(m,tail,ccy){
+ if(!tail)return '';
+ const matches=m.accounts.filter(a=>{
+   if(a.debt||a.ccy!==ccy||a.k==='定期存款')return false;
+   const digits=cardNumber(m,a);
+   if(digits)return digits.endsWith(tail);
+   return a.n.match(/(?:尾号|卡|银行|行|[（(·\s])\s*(\d{4})[)）]?$/)?.[1]===tail;
+ });
+ return matches.length===1?matches[0].n:'';
+}
+function debitBill(s,m){
+ const alert=/借记卡动账提醒|交易账号\/?卡号/.test(s);
+ const detail=/交易卡号/.test(s)?/收支详情|业务摘要|交易场所/.test(s):
+   /收支详情/.test(s)&&/业务摘要/.test(s)&&/交易场所/.test(s);
+ if(!alert&&!detail)return null;
+ if(s.split('交易时间').length>2||s.split('借记卡动账提醒').length>2)
+   throw Error('识别到多笔银行交易，请只截取一笔消费');
+ if(/失败|交易关闭|已撤销|已取消|退款|退货|冲正|待支付|待付款|未付款|待到账|处理中|动账类型:?转入|交易金额.{0,10}收入|收支详情\+/.test(s))
+   throw Error('请核对交易状态，选择一笔已完成的借记卡消费');
+ if(!/业务摘要:?消费|交易类型:?(?:网上|网络|线下|银联|POS|快捷)*(?:支付|消费)|快捷支付/.test(s))
+   throw Error('未能确认是借记卡消费，请核对交易类型');
+ const when=stamp(s.split('交易时间')[1]||'');
+ const digits=s.match(/交易(?:账号\/?)?卡号:?(?:尾号|尾数)?([\d*·•xX-]{4,26})/)?.[1];
+ const tail=digits?.match(/(\d{4})$/)?.[1];
+ // The transaction account and payment channel don't identify the card.
+ const fields=s.split('交易金额').slice(1).map(v=>v.split(/余额|交易|对方|查看|可用/)[0].slice(0,36));
+ const currency=fields.join(' ');
+ const ccy=/美元|USD/i.test(currency)?'USD':/日元|日币|JPY/i.test(currency)?'JPY':/港币|港元|HKD/i.test(currency)?'HKD':/韩元|KRW/i.test(currency)?'KRW':'CNY';
+ const account=cardAccount(m,tail,ccy);
+ const warnings=[];
+ if(!account)warnings.push(tail?'尾号 '+tail+' 未匹配到唯一账户，请选择扣款银行卡':'未识别到卡号，请选择扣款银行卡');
+ if(!when)warnings.push('请补充交易日期');
+ const amounts=[];
+ const headline=s.match(/收支详情[-一]¥?(\d{1,10}\.\d\d)余额/)?.[1];
+ if(headline)amounts.push(headline);
+ for(const field of fields){
+   const amount=field.match(/^:?\(?(?:人民币|美元|日元|日币|港币|港元|韩元|[A-Z]{3})?\)?(?:支出)?[-一¥$]?(\d{1,10}\.\d\d)(?!\d)/i)?.[1];
+   if(amount||/\d/.test(field))amounts.push(amount||'');
+ }
+ const amount=new Set(amounts).size===1&&+amounts[0]>0?amounts[0]:'';
+ if(!amount)warnings.push(amounts.length>1?'两处交易金额不一致，请核对后填写':'请核对并填写交易金额');
+ const merchant=(s.split(/交易场所|对方账户/)[1]||'').split(/交易渠道|交易金额|查看|交易时间|业务摘要|详情设置|余额|交易类型|交易卡号|交易账户|交易户名|订单号/)[0];
+ const memo=merchant.replace(/^:?(?:(?:财付通|微信支付|支付宝)[一-])?/,'')
+   .replace(/[A-Za-z]\d{3}[*\dA-Za-z]{4,}$/,'').replace(/[\d*]{4,}.*$/,'').slice(0,64);
+ return {type:'支出',date:when?.date||'',amount,account,ccy,memo,notice:warnings.join('。')};
+}
 function parse(text,m,fromImage=false){
  let s=String(text).normalize('NFKC').replace(/\r/g,'').replace(/[−﹣–—]/g,'-').replace(/(?<=\d),(?=\d{3}(?:\D|$))/g,'').trim();
  if(!s)throw Error('请输入一句话，或选择一张账单');
@@ -43,7 +125,7 @@ function parse(text,m,fromImage=false){
    s=s.replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g,'').replace(/余\s*[额額颌領领颧颔颜顏]\s*[宝寶]/g,'余额宝').replace(/中國/g,'中国').replace(/銀行/g,'银行').replace(/儲蓄/g,'储蓄').replace(/支付寶/g,'支付宝').replace(/付\s*款\s*方\s*式/g,'付款方式').replace(/花唄/g,'花呗').replace(/支\s*付\s*成\s*功/g,'支付成功');
  }
  if(s.length>22000)throw Error('内容太长，请分几次录入');
- if(/^[\[{]/.test(s)){
+ if(!fromImage&&/^[\[{]/.test(s)){
    let v;try{v=JSON.parse(s)}catch{throw Error('草稿格式不完整，请重新复制')}
    let a=Array.isArray(v)?v:v.rows||[v];
    if(!Array.isArray(a)||!a.length||a.length>12||!a.every(p=>p&&typeof p==='object'))throw Error('一次可导入 1 到 12 条草稿');
@@ -52,6 +134,9 @@ function parse(text,m,fromImage=false){
  }
  if(fromImage){
    const block=s.replace(/\s/g,'');
+   const compact=block.replace(/帐/g,'账').replace(/(?<=\d)[·。](?=\d)/g,'.').replace(/(?<=\d),(?=\d{3}\.)/g,'');
+   const draft=debitBill(compact,m)||transitBill(compact,m);
+   if(draft)return [draft];
    if(/余额宝/.test(block)&&/昨日收益|收益日期/.test(block)&&/我的攒着|我的可用/.test(block)){
      const total=block.match(/昨日收益\+?(\d{1,8}\.\d\d)(?!\d)/);
      const date=block.match(/收益日期(\d\d)[-.月](\d\d)/);
@@ -131,7 +216,7 @@ function parse(text,m,fromImage=false){
  if(type==='指定分摊'&&memo.length>40)memo='指定分摊 · '+date.slice(5);
  return [{...row(),...(currency&&type!=='闲鱼到账'?{ccy:currency}:{}),notice:warnings.join('。')}];
 }
-return {parse,account};
+return {parse,account,cardNumber};
 })();
 if(typeof module!=='undefined')module.exports=Reader;
 

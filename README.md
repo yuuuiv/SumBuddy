@@ -4,6 +4,12 @@ Sum 是合计，Buddy 是搭子。SumBuddy 是一个 Android 记账工具，可�
 
 [下载最新版 SumBuddy.apk](https://github.com/yuuuiv/SumBuddy/releases/latest/download/SumBuddy.apk) · [版本记录](https://github.com/yuuuiv/SumBuddy/releases)
 
+## 1.13.6 更新
+
+- 理财日历在两次已知净值之间显示零变动，并标出沿用的净值日期。整段变化仍计在后一个净值日，银行单日收益优先。最新净值之后没有明细的日期保留「待披露」。
+- 在首页选上海交通卡「消费记录」截图，只预填列表中第一笔成功的非零消费。账户、交通分类和带交易时间的项目一起填入草稿。
+- 支持借记卡动账提醒和收支详情。按交易卡号匹配扣款账户，提取交易日期、金额和商户。可在「资产 → 记账账户」选择银行卡保存卡号。尾号没有唯一匹配时手选账户，金额读数冲突时请核对后填写。
+
 ## 1.13.5 更新
 
 - 闲鱼新单默认鱼小铺 1.6%，可选普通 0.6%。无忧卖按最低 2% 估算待收，到账时按实际扣费后的金额填写。
@@ -250,6 +256,8 @@ gradle :app:assembleRelease -Plite -PpersonalSheets
 构建时从 `index.html` 生成 WebView 可加载的脚本和样式清单。发布前安装 Python Playwright 和 Chromium，运行 `python tests/apk_webview.py SumBuddy.apk`。如使用本机 Chrome，追加 `--channel chrome`。测试从 APK 读取已编译的清单和网页，在 Chromium 中模拟资源加载，检查两种同步入口、取消预览及日元汇率选项。所有账本与网络请求均使用模拟数据。
 
 使用模拟账本验证打包页面可运行 `python tests/corrections_ui.py SumBuddy.apk`。该测试覆盖跨入口详情、修改预览、部分结算、汇率选择、切换口径与重新加载。
+
+运行 `node tests/bill.cjs` 和 `python tests/bill_ui.py SumBuddy.apk` 可验证交通卡、借记卡草稿、单笔预览及理财净值间隔的显示。
 
 运行 `python tests/trades_ui.py SumBuddy.apk` 可用模拟行情、识别结果和表格数据测试持仓预览、重复拦截、撤销、清仓和昨收盈亏。
 

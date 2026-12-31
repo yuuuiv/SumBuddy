@@ -33,9 +33,12 @@ assert.equal(I.snapshot(plan.data,prior,live).groups[0].total,-3);
 assert.equal(I.snapshot(plan.data,prior,live).groups[3].total,0);
 const check=I.snapshot(plan.data,today,live);
 const more=R.merge(plan.data,'wmWMSAMP|2026-03-06|1\nwmWMSAMP|2026-03-09|1.01',ms);
-for(const day of ['2026-03-07','2026-03-08',prior]){
-  assert.equal(I.snapshot(more.data,day,live).groups[3].rows.length,0);
+for(const day of ['2026-03-07','2026-03-08']){
+  const group=I.snapshot(more.data,day,live).groups[3];
+  assert.deepEqual([group.rows[0].carried,group.rows[0].cny,group.pending.length],[true,0,0]);
+  assert.equal(group.annual,null); // No FX fixing for the denominator.
 }
+assert.equal(I.snapshot(more.data,prior,live).groups[3].rows.length,0);
 assert.deepEqual(I.snapshot(more.data,today,live).groups[3].rows.filter(x=>x.statement).map(x=>x.change),[1]);
 assert.deepEqual(check.groups.map(g=>g.total),[10,0,0,7.1,-5]);
 assert.equal(check.total,12.1);

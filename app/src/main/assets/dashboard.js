@@ -171,6 +171,12 @@ const Dashboard=(()=>{
  }
  function line(x){
    if(x.trail)return fxTrail(x);
+   if(x.carried){
+     const t=m.securities.find(t=>I.assetId(t)===x.id);
+     return '<div class="changeLine"><div class="posTop"><strong class="flex wrap">'+esc(PerformanceUI.itemName(x))+'</strong>'+delta(x.cny)+'</div>'+
+       '<div class="posTop"><small>'+esc(t.c)+' · '+localUnits(x.q)+' 份</small><span class="num">'+money(0,x.ccy)+'</span></div>'+
+       '<small>沿用 '+esc(x.navDate)+' 净值 '+Market.unitPrice(t,x.now)+' '+esc(x.ccy)+'</small></div>';
+   }
    if(x.dividend)return '<div class="changeLine"><div class="posTop"><strong>'+esc(x.dividend)+' 股息</strong>'+delta(x.cny)+'</div><small>'+esc(x.at)+' · 到账 '+signed(x.change,x.ccy)+'</small></div>';
    if(x.statement)return '<div class="changeLine"><div class="posTop"><strong class="wrap">'+esc(PerformanceUI.itemName(x))+'</strong>'+delta(x.cny)+'</div>'+
      '<small>'+esc(x.at)+' · 银行日收益 '+signed(x.change,x.ccy)+'</small>'+

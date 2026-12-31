@@ -70,7 +70,7 @@ const Insights=(()=>{
      if(t.wm||kind(t)==='基金'){
        const origin=R.origin(d,t),start=t.purchase?.start||origin?.start;
        const byDate=new Map([[t.d.slice(0,10),{at:t.d.slice(0,10),now:t.p}]]);
-       if(start&&!origin?.at)byDate.set(start,{at:start,now:t.purchase?.price||origin.price});
+       if(start&&!origin?.at)byDate.set(start,{at:start,now:t.purchase?.price||origin.price,cost:true});
        if(t.last)byDate.set(t.last.at,{at:t.last.at,now:t.last.p});
        for(const r of rows)byDate.set(r.at,r);
        // A bank can confirm at the subscription NAV, then publish a
@@ -191,7 +191,16 @@ const Insights=(()=>{
      return;
    }
    if(assigned)return pending('已归入 '+assigned.slice(5)+' 银行收益');
-   if(!move)return pending(prior?.at===day?'缺上期净值':'待披露');
+   if(!move){
+     // Between two NAV observations the whole move belongs to the later
+     // date. Carry the earlier mark for valuation only, never as bank income.
+     if(prior&&!prior.cost&&prior.at<day&&points[0].at>day){
+       group.rows.push({id,q,ccy,at:day,navDate:prior.at,carried:true,old:prior.now,now:prior.now,
+         change:0,cny:0});
+       return;
+     }
+     return pending(prior?.at===day?'缺上期净值':'待披露');
+   }
    group.rows.push({id,q,ccy,...move,navEstimate:true,cny:convert(ccy,move.change)});
  }
  function nav(d,t,day,quotes,convert,group){
@@ -278,7 +287,7 @@ const Insights=(()=>{
        if(!x.income&&!x.dividend){
          if(x.statement&&!x.old){x.annual=null;return true}
          const base=x.term?.principal??(x.old*(x.opening??x.q));
-         x.base=L.round(base*rate(x.ccy));
+         x.base=rate(x.ccy)?L.round(base*rate(x.ccy)):null;
          x.annual=x.traded?null:R.annual(x.change,base,x.navEstimate?R.span(x.from,x.at):1);
        }
        return true;
@@ -293,7 +302,7 @@ const Insights=(()=>{
      g.rows.sort((a,b)=>Math.abs(b.cny)-Math.abs(a.cny));
      g.total=L.round(g.rows.reduce((n,x)=>n+x.cny,0));
      g.base=L.round(g.rows.reduce((s,x)=>s+(x.base||0),g.cash||0));
-     g.annual=g.rows.some(r=>r.traded||r.wallet||r.statement&&!r.old)||g.missing.length||g.pending.length?null:R.annual(g.total,g.base,1);
+     g.annual=g.rows.some(r=>r.traded||r.wallet||r.statement&&!r.old||r.carried&&!r.base)||g.missing.length||g.pending.length?null:R.annual(g.total,g.base,1);
    }
    const rows=groups.flatMap(g=>g.rows);
    const at=b?.at||(rows.length?day:undefined);

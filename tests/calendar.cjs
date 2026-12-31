@@ -52,6 +52,23 @@ const zero={...bankDoc,returnBasis:{...notes,bankMarks:[{...mark,payout:0}]}};
 assert.equal(income(zero,day).total,14);
 assert.equal(income(zero,next).rows[0].change,0);
 {
+ const sparse={...wallet,series:{...wallet.series,wmTEST01:[[prev,1],[next,1.02]]}};
+ const g=income(sparse,day),row=g.rows[0];
+ assert.deepEqual([row.at,row.navDate,row.carried,row.statement,row.change,row.cny],[day,prev,true,undefined,0,0]);
+ assert.deepEqual([g.pending.length,g.missing.length,g.base,g.total,g.annual],[0,0,700,0,0]);
+ assert.equal(income(sparse,next).total,14);
+ assert.equal(income(wallet,next).pending[0].reason,'待披露');
+ const statement={...sparse,returnBasis:{bankMarks:[{c:'TEST01',q:100,paid:day,payout:2}]}};
+ assert.equal(income(statement,day).rows[0].statement,true);
+ assert.equal(income(statement,day).total,14);
+ const backfill={...sparse,series:{...wallet.series,wmTEST01:[[prev,1],[day,1.01],[next,1.02]]}};
+ assert.deepEqual([income(backfill,day).total,income(backfill,next).total],[7,7]);
+ const purchase={...sparse,securities:[{...sparse.securities[0],purchase:{start:prev,price:1}}],
+   series:{...sparse.series,wmTEST01:[[next,1.02]]}};
+ assert.equal(income(purchase,day).rows.length,0);
+ assert.deepEqual(sparse.series.wmTEST01,[[prev,1],[next,1.02]]);
+}
+{
  const result={rows:[[{date:day,type:'利息',net:2,account:'证券现金'},0]],inc:12,out:4,net:8};
  const one=(date,values)=>({day:date,rows:[{}],groups:values.map((total,i)=>({
    total,key:i,rows:[i===0?{income:'证券现金'}:{}],pending:[],missing:[]}))});

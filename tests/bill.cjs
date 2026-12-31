@@ -21,3 +21,55 @@ assert.match(missing.notice,/核对|请选择|请选/);
 assert.throws(()=>R.parse(bill('余颜宝').replace('支付成功','支付失败'),book,true));
 assert.equal(R.parse(bill('花呗').replace('示例店','余颜宝'),book,true)[0].account,'花呗');
 console.log('PASS payment field, OCR noise, currency, wallet subaccounts, absent accounts and unrelated mentions');
+
+const cards={accounts:['上海交通卡','示例卡','工资卡','卡（3003）','微信零钱','支付宝余额'].map(n=>({n,ccy:'CNY'})),
+ localCards:[{account:'示例卡',number:'0'.repeat(12)+'1001'}]};
+cards.accounts[2].cardNumber='0'.repeat(12)+'2002';
+const scan=(text,m=cards)=>{
+ const rows=R.parse(text,m,true);
+ assert.equal(rows.length,1);
+ return rows[0];
+};
+const tabs='交易记录\n消费记录 充值记录\n';
+const ride=(n,t)=>'消费 − '+n+' 元\n交易成功 2026-03-02 '+t+'\n';
+const last=ride('4.00','15:30:05'),old=ride('2.00','07:10:15'),zero=ride('0.00','15:32:01');
+const ticket=scan(tabs+last+zero+old);
+assert.deepEqual([ticket.type,ticket.amount,ticket.date,ticket.account,ticket.category,ticket.memo],
+ ['支出','4.00','2026-03-02','上海交通卡','交通','上海公共交通卡 · 15:30:05']);
+assert.deepEqual(scan(tabs+zero+last+old),ticket);
+assert.deepEqual(scan('[ '+tabs.replace(' ',' | ')+last),ticket);
+assert.deepEqual(scan((tabs+last).replace('消费 −','一').replace('.', '·').split('').join(' ')),ticket);
+assert.equal(scan(tabs+last,book).account,'');
+assert.equal(scan(tabs+last.replace('03-02','02-30')+old).date,'');
+assert.throws(()=>scan(tabs+zero));
+assert.throws(()=>scan(tabs+'充值 +30.00元 交易成功 2026-03-02 12:01:23'));
+assert.throws(()=>scan(tabs+last.replace('成功','失败')+old));
+
+const message=['动账通知 我要转账','2026/03/03 00:01','借记卡动账提醒','交易金额（人民币）',
+ '支出 128.50','交易账号/卡号：尾号 1001','交易时间：2026年03月02日 23:59:11','交易类型：网上快捷支付',
+ '动账类型：转出','交易金额：人民币 128.50','对方账户：财付通-示例超市Z100****123X','交易渠道：银企对接'].join('\n');
+const detail=['收支详情','−21.32','余额：9,588.00','交易卡号 0000****2002','交易账户 1010****3003','交易户名 示例姓名',
+ '交易时间 2026-03-01 23:16:20','业务摘要 消费','交易场所 支付宝-示例商店','交易金额 21.32','查看全部 分类 购物消费'].join('\n');
+for(const [text,amount,date,account,memo] of [[message,'128.50','2026-03-02','示例卡','示例超市'],
+  [detail,'21.32','2026-03-01','工资卡','示例商店']]){
+ const r=scan(text);
+ assert.deepEqual([r.amount,r.date,r.type,r.ccy,r.account,r.memo,C.suggest(cards,r,text)],
+   [amount,date,'支出','CNY',account,memo,'购物']);
+ assert.deepEqual(scan(text.split('').join(' ')),r);
+ assert.equal(scan(text,book).account,'');
+ assert.throws(()=>scan(text+'\n已撤销'));
+ assert.throws(()=>scan(text+text));
+}
+assert.equal(scan(message.replace('128.50','123.00')).amount,'');
+assert.equal(scan(detail.replace('−21.32','-27.32')).amount,'');
+assert.equal(scan(detail.replaceAll('21.32','1 , 021 . 32')).amount,'1021.32');
+assert.equal(scan(detail.replace('交易卡号','卡片')).account,'');
+assert.equal(scan(detail.replace('2002','3003')).account,'卡（3003）');
+assert.equal(scan(detail.replace('−21.32','').replace('交易金额 21.32','')).amount,'');
+assert.equal(scan(message.replace('尾号 1001','尾号 2222')).account,'');
+assert.equal(scan(message,{...cards,accounts:[...cards.accounts,{n:'卡1001',ccy:'CNY'}]}).account,'');
+assert.equal(scan(message,{...cards,localCards:[{account:'示例卡',number:''}]}).account,'');
+assert.equal(scan(detail,{...cards,localCards:[{account:'工资卡',number:''}]}).account,'');
+assert.throws(()=>scan(message.replace('转出','转入')));
+assert.throws(()=>scan(message.replace('网上快捷支付','跨行转账')));
+console.log('PASS transit consumption, debit alerts and details, account collisions and amount checks');

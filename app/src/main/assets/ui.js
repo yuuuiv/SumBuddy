@@ -299,15 +299,15 @@ function ridePicker(){
  if(!rideOptions.length)return '';
  const picked=rideOptions.filter(x=>draft.includes(x.form)).length;
  const booked=rideOptions.filter(x=>x.ride.booked).length;
- const open=$('#rideChoices')?.open||!draft.length;
+ const open=$('#rideChoices')?.open??true;
  return '<details class="rideChoices card" id="rideChoices"'+(open?' open':'')+'><summary>交通卡消费'+
-   '<small>已选 '+picked+'/'+(rideOptions.length-booked)+' 笔'+(booked?' · 已记 '+booked+' 笔':'')+'</small></summary>'+
+   '<small>识别 '+rideOptions.length+' 笔 · '+(booked===rideOptions.length?'已记 '+booked:'已选 '+picked)+' 笔</small></summary>'+
    rideOptions.map(({ride,form},i)=>{
      const active=draft.includes(form);
      const stamp=esc((ride.date||'日期待核')+' '+ride.transitTime);
      const state=ride.booked?'已记':active?ic('check'):'';
      return '<button type="button" data-act="ride" data-id="'+i+'" aria-pressed="'+active+'"'+(ride.booked?' disabled':'')+'>'+
-       '<span>'+state+'</span><time>'+stamp+'</time>'+num(+ride.amount)+'</button>';
+       '<span>'+state+'</span><time>'+stamp+'</time>'+(ride.amount?num(+ride.amount):'<span class="num">待核</span>')+'</button>';
    }).join('')+'</details>';
 }
 function toggleRide(index){
@@ -367,7 +367,8 @@ function edit(){
 `}
  ${categoryPicker(r,i)}
   ${xy&&!change?'':field('项目或备注'+(split||accrual?' · 必填':''),'memo',r.memo,'text','maxlength="200" placeholder="如晚餐、演出票"')}</div>`;
- }).join('')+`<div id="formerror" role="alert"></div>`+(draft.length?btn('review',(change?'预览修改 ':'查看将发生的改动 ')+ic('next'),'primary full mt'):note('请选择要登记的消费'));
+ }).join('')+`<div id="formerror" role="alert"></div>`+(draft.length?btn('review',(change?'预览修改 ':'查看将发生的改动 ')+ic('next'),'primary full mt'):
+   note(rideOptions.every(x=>x.ride.booked)?'上面列出的消费已入账。如有漏识别，点右上角「加一笔」补录。':'请选择要登记的消费'));
 }
 function preview(){
  if(RecordUI.edit())return RecordUI.preview();
@@ -475,7 +476,7 @@ function start(rows,img='',correction=false,rides=[]){
  if(!correction)RecordUI.clear();
  original=img;tip='';review=null;edited=false;
  const form=r=>({date:L.day(),amount:'',type:'支出',account:'',target:'',memo:'',split:'',order:'',...r});
- rideOptions=rides.length>1?rides.map(ride=>({ride,form:{...form(ride),_fixed:true}})):[];
+ rideOptions=rides.map(ride=>({ride,form:{...form(ride),_fixed:true}}));
  draft=rows.map(r=>rideOptions.find(x=>x.ride===r)?.form||form(r));
  for(const r of draft){if(r.category||correction)r._fixed=true;else setSuggestion(r,img)}
  goto('edit');
@@ -509,7 +510,7 @@ function back(){
  return true;
 }
 window.backAction=back;
-function parse(s,pic=false){
+function parse(s,pic=false,pairs=null){
  if(db&&!/^\s*[{[]/.test(s)&&TradeUI.receive(s))return;
  if(pic&&['portfolio','tradeLog'].includes(page))return toast('未识别到股票成交，请选择单笔成交截图或手动补录');
  if(db&&page!=='quotes'&&Sales.looksLike(s))return Sales.receive(s);
@@ -526,8 +527,7 @@ function parse(s,pic=false){
    }catch(e){return toast(e.message)}
  }
  try{
-   const rides=[],rows=Reader.parse(s,m,pic,rides);
-   if(rides.length&&!rows.length)return toast('这 '+rides.length+' 笔交通卡消费已全部入账');
+   const rides=[],rows=Reader.parse(s,m,pic,rides,pairs);
    start(rows,pic?s:'',false,rides);
  }
  catch(e){if(pic){homeText='';start([{notice:e.message}],s)}else toast(e.message)}
@@ -581,7 +581,7 @@ function act(a,d,button=null){
    if(page==='home')homeText=$('#entry').value;
    goto(a==='tab'?d:a,true,a==='tab');return;
 
- case 'read':{const [kind,s]=pending.shift();homeText=kind==='draft'?s:'';parse(s,kind==='image');return}
+ case 'read':{const [kind,s,pairs]=pending.shift();homeText=kind==='draft'?s:'';parse(s,kind==='image',pairs);return}
  case 'manual':return start([{}]);
  case 'pic':homeText='';return App.pick();
 
@@ -637,7 +637,14 @@ function act(a,d,button=null){
  case 'ride':return toggleRide(+d);
  case 'discard':RecordUI.clear();edited=false;original='';draft=[];rideOptions=[];review=null;return goto(Navigation.previous('home',['edit','leave','review']));
   case 'remove':edited=true;draft.splice(+d,1);return goto('edit',false);
- case 'add':edited=true;if(draft.length>=12)throw Error('一次最多核对 12 笔');draft.push({date:L.day(),account:'',type:'支出',amount:'',memo:'',order:'',target:'',split:''});goto('edit',false);window.scrollTo(0,document.body.scrollHeight);return;
+ case 'add':{
+   if(draft.length>=12)throw Error('一次最多核对 12 笔');
+   const first=rideOptions[0]?.ride;
+   edited=true;
+   draft.push({date:L.day(),account:'',type:'支出',amount:'',memo:'',order:'',target:'',split:'',
+     ...(first?{account:first.account,category:'交通',ccy:'CNY',memo:'上海公共交通卡 · ',_fixed:true,notice:'在备注末尾补上时分秒，方便查重'}:{})});
+   goto('edit',false);window.scrollTo(0,document.body.scrollHeight);return;
+ }
  case 'review':try{
    const change=RecordUI.edit();
    review=change?Corrections.saveRow(db,m,change.id,draft[0]):L.preview(db,draft,App.id());
@@ -751,7 +758,11 @@ window.receive=(key,s)=>{
    if(WealthUI.receive(key,s)||TradeUI.onSheet(key,s)||Pricing.receive(key,s)||SheetUI.receive(key,s))return;
    if(Restore.receive(key,s))return;
    if(key==='appearance'){nightOn=s==='dark';paintTone();if(page==='settings')goto('settings',false);return}
-   if(['error','unlocked','busy','image'].includes(key))working=false;
+   if(['error','unlocked','busy','image','transit'].includes(key))working=false;
+   let pairs=null;
+   if(key==='transit'){
+     const scan=JSON.parse(s);s=scan.text;pairs=scan.pairs;key='image';
+   }
    if(key==='unlocked'){
       toast('');const file=Returns.trimCache(L.validate(JSON.parse(s)));patchOnly=false;
       if(file.bundleUpdate&&db&&!db.demo){
@@ -773,11 +784,11 @@ window.receive=(key,s)=>{
      if(db&&['quotes','portfolio','tradeLog'].includes(page)&&key==='image')return parse(s,true);
      if(db&&page==='home'&&!homeText.trim()){
        if(key==='draft')homeText=s;
-       parse(s,key==='image');
+       parse(s,key==='image',pairs);
      }else if(db&&key==='draft'&&page==='ai'){homeText=s;parse(s)}
      else {
        if(pending.length>=4){toast('请先处理之前的草稿');return}
-       pending.push([key,s]);toast('已收到草稿，返回记账页查看');
+       pending.push([key,s,pairs]);toast('已收到草稿，返回记账页查看');
        if(pages.some(x=>x[0]===page))goto(page,false);
      }
    }

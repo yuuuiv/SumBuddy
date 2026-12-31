@@ -147,12 +147,35 @@ final class SheetRequests {
               cells.length()>15&&id.equals(cells.getJSONObject(15).getJSONObject("userEnteredValue").getString("stringValue")));
         check(currency(old).equals(currency(next))&&
               Math.round(old.optDouble("bookFx",1)*1e9)==Math.round(next.optDouble("bookFx",1)*1e9),"币种或入账汇率不同");
-        for(JSONObject t:new JSONObject[]{old,next}){
+        String type=old.getString("type");
+        boolean move="转账".equals(type)||"还款".equals(type);
+        if(move){
+            check(!id.startsWith("L-")&&type.equals(next.getString("type")));
+            String to=op.getString("targetCcy");
+            boolean cross=!to.equals(currency(old));
+            check(Arrays.asList("CNY","JPY","USD","HKD","KRW").contains(to));
+            check(!cross||"转账".equals(type)&&(id.startsWith("ZY-")||old.getString("target").equals(next.getString("target"))));
+            check(cells.getJSONObject(3).getJSONObject("userEnteredValue").optString("stringValue").equals(type));
+            for(int c:new int[]{7,8,9}){
+                String code=cells.getJSONObject(c).getJSONObject("userEnteredValue").getString("formulaValue");
+                check(!code.isEmpty()&&(!cross||c==8||code.contains("G"+row)),"转账公式已变化");
+            }
+            for(JSONObject t:new JSONObject[]{old,next}){
+                unit(currency(t),t.getDouble("amount"));
+                check(!t.getString("target").isEmpty()&&!t.getString("target").equals(t.getString("account")));
+                if(cross)unit(to,t.getDouble("split"));else check(t.optString("split").isEmpty());
+                JSONArray legs=t.getJSONArray("posted");
+                check(legs.getDouble(0)==-t.getDouble("amount")&&legs.getDouble(1)==t.getDouble(cross?"split":"amount"));
+            }
+            check(number(cells,8)==old.getJSONArray("posted").getDouble(0)&&
+                  number(cells,9)==old.getJSONArray("posted").getDouble(1),"转账实额与预览不一致");
+        }else for(JSONObject t:new JSONObject[]{old,next}){
             check(Arrays.asList("收入","支出","退款","手续费","利息").contains(t.getString("type"))&&
                   t.optString("target").isEmpty()&&t.optString("split").isEmpty()&&t.getDouble("amount")>0);
         }
-        String[] keys={"date","account","amount","type","memo","category"};
-        int[] cols={0,1,2,3,5,21};
+        String[] keys=move?new String[]{"date","account","amount","target","memo","split","category"}:
+            new String[]{"date","account","amount","type","memo","category"};
+        int[] cols=move?new int[]{0,1,2,4,5,6,21}:new int[]{0,1,2,3,5,21};
         for(int i=0;i<keys.length;i++){
             int col=cols[i];
             Object a=old.get(keys[i]),b=next.get(keys[i]);
@@ -172,7 +195,9 @@ final class SheetRequests {
             // put() masks only userEnteredValue, leaving the note intact.
             boolean annotatedMemo=col==5&&a instanceof String&&!a.equals("")&&b instanceof String
                     &&value!=null&&value.has("stringValue")&&!value.has("formulaValue");
-            check(!cell.has("chipRuns")&&(!cell.has("note")||annotatedMemo),label+" 有批注或智能芯片");
+            boolean annotatedLeg=move&&col==6&&a instanceof Number&&b instanceof Number&&
+                    value!=null&&value.has("numberValue")&&!value.has("formulaValue");
+            check(!cell.has("chipRuns")&&(!cell.has("note")||annotatedMemo||annotatedLeg),label+" 有批注或智能芯片");
             check(value==null?a.equals("")&&!cell.has("effectiveValue"):
                   equalCell(a,value.opt(a instanceof Number?"numberValue":"stringValue")),label+" 与预览不一致或含公式");
             put(out,sheet,row,col+1,b);
@@ -307,6 +332,36 @@ final class SheetRequests {
             requests.put(new JSONObject().put("autoResizeDimensions",new JSONObject().put("dimensions",dim)));
         }
     }
+    private static boolean shared(JSONObject op){
+        return "tx".equals(op.optString("kind"))&&Arrays.asList("AA","垫付","指定分摊").contains(op.optString("type"));
+    }
+    private static void splitInputs(JSONArray out,int sheet,int row,JSONArray cells,JSONObject op)throws Exception{
+        String names=op.getString("split"),title=op.getString("memo");
+        String[] people=names.split("、",-1);
+        JSONArray keys=op.getJSONArray("shareKeys");
+        check(op.getString("id").startsWith("ZY-")&&op.getString("target").isEmpty()&&!op.has("incoming")&&
+            !title.trim().isEmpty()&&!title.matches(".*[｜|].*")&&names.length()<=500&&people.length<=50&&people.length==keys.length());
+        unit(currency(op),op.getDouble("amount"));
+        String date=java.time.LocalDate.ofEpochDay(op.getInt("date")-25569L).toString();
+        // The sheet can have additional names reserved for the account owner.
+        String guard=cells.getJSONObject(24).getJSONObject("userEnteredValue").getString("formulaValue");
+        java.util.regex.Matcher reserved=java.util.regex.Pattern.compile("\\(我\\|本人\\|自己\\|([^()]+)\\)").matcher(guard);
+        Set<String> used=new HashSet<>(Arrays.asList("我","本人","自己"));
+        if(reserved.find())Collections.addAll(used,reserved.group(1).toLowerCase(Locale.ROOT).split("\\|"));
+        for(int i=0;i<people.length;i++){
+            String[] pair=people[i].split("=",-1);
+            boolean fixed="指定分摊".equals(op.getString("type"));
+            check(pair.length==(fixed?2:1)&&pair[0].matches("[^|｜,，;；/／:：＝]{1,32}")&&
+                used.add(pair[0].toLowerCase(Locale.ROOT))&&
+                keys.getString(i).equals("收｜"+pair[0]+"｜"+title+"｜"+date),"请核对分摊名单");
+            if(fixed)check(pair[1].matches("[0-9]+(\\.[0-9]{1,2})?"));
+        }
+        for(int i=22;i<32;i++)check(cells.getJSONObject(i).getJSONObject("userEnteredValue").has("formulaValue"),"分摊计算列缺少公式");
+        check(cells.getJSONObject(7).getJSONObject("userEnteredValue").getString("formulaValue").contains("分摊有效")&&
+            cells.getJSONObject(22).getJSONObject("userEnteredValue").getString("formulaValue").contains("G"+row)&&
+            cells.getJSONObject(25).getJSONObject("userEnteredValue").getString("formulaValue").contains("分摊有效"),"分摊公式与模板不符");
+        put(out,sheet,row,7,names);
+    }
     static JSONArray prepare(Read metadata,JSONArray ops)throws Exception{
         check(ops.length()>0&&ops.length()<=80);
         // Recheck actual user-entered cells, including apparently empty formulas and notes.
@@ -339,7 +394,13 @@ final class SheetRequests {
                 check(prior==null||(prior.getString("target").equals(op.getString("target"))&&currency(prior).equals(c)
                     &&prior.getDouble("projectFx")==op.getDouble("projectFx")&&prior.getDouble("projectUnits")==op.getDouble("projectUnits")));
             }
-            query.append("&ranges=").append(enc("'"+s+"'!A"+row+(tx?":V":friend?":Y":":P")+row));
+            query.append("&ranges=").append(enc("'"+s+"'!A"+row+(shared(op)?":AF":tx?":V":friend?":Y":":P")+row));
+            if(shared(op)){
+                int start=op.getInt("shareStart"),size=op.getJSONArray("shareKeys").length();
+                check(size>0&&size<=50&&start>=65&&start+size<=1265,"分摊区容量不足");
+                check(targets.put(key(FR,start),new JSONObject().put("kind","derived").put("size",size))==null);
+                query.append("&ranges=").append(enc("'"+FR+"'!A"+start+":AD"+(start+size-1)));
+            }
         }
         for(int row:nativePayments.keySet())if(!targets.containsKey(key(FR,row))){
             targets.put(key(FR,row),new JSONObject().put("kind","existing"));
@@ -362,6 +423,23 @@ final class SheetRequests {
                 String kind=op.getString("kind");
                 boolean fresh=kind.equals("new");
                 JSONArray rows=block.optJSONArray("rowData");
+                if(friend&&kind.equals("derived")){
+                    check(rows!=null&&rows.length()==op.getInt("size"),"分摊区不完整");
+                    for(int k=0;k<rows.length();k++){
+                        JSONArray refs=rows.getJSONObject(k).getJSONArray("values");
+                        for(int col:new int[]{0,1,6,7,10,11,12,13,15,17,23,24,25,26,27,28,29}){
+                            JSONObject cell=refs.getJSONObject(col);
+                            String formula=cell.getJSONObject("userEnteredValue").getString("formulaValue");
+                            check(!formula.isEmpty()&&(col!=17||formula.contains("分摊-"))&&(col!=26||formula.contains("收支流水")),
+                                "分摊区公式不匹配");
+                            if(col==0||col==17||col==24){
+                                JSONObject v=cell.optJSONObject("effectiveValue");
+                                check(v==null||"".equals(v.opt("stringValue")),"分摊区已有项目");
+                            }
+                        }
+                    }
+                    continue;
+                }
                 JSONArray cells=rows==null||rows.length()==0?null:rows.getJSONObject(0).optJSONArray("values");
                 if(cells==null)cells=new JSONArray();
                 if(tx&&kind.equals("txEdit")){
@@ -443,7 +521,8 @@ final class SheetRequests {
                         check(id.equals("FR-"+target)||id.matches("ZY-[a-zA-Z0-9-]{3,90}"));
                     }else{
                         check(id.matches("XY-[0-9]{19}|ZY-[a-zA-Z0-9-]{3,90}"));
-                        check(Arrays.asList("支出","收入","退款","利息","手续费","转账","还款").contains(type));
+                        if(shared(op))splitInputs(requests,s,row,cells,op);
+                        else check(Arrays.asList("支出","收入","退款","利息","手续费","转账","还款").contains(type));
                     }
                     check(op.getDouble("amount")>0);
                     if(foreign(op)){

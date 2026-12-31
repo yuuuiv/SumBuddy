@@ -78,6 +78,24 @@ assert.throws(()=>scan(tabs+last.replace('成功','失败')+old));
    assert.equal(scan(shot,{...m,history:[{...historic,...change}]}).transitTime,newest.transitTime);
  }
  assert.ok(L.preview(db,[{...next,transitTime:'',memo:'未注明时间'}],'unknown').warnings.length);
+ // The first pass returned only the rows in the ledger. The second pass
+ // found the top fare and reconstructed the low-contrast timestamp.
+ const boxes=[
+   ['消费','交易成功','−4.00元','2026-03-02 19：08：03'],
+   ['消费 -0.00元','交易成功','-0.00','2026-03-02 18:55:31'],
+   ['消费 -4.00元','交易成功 2026-03-02 15:30:05','',''],
+   ['消费 -4.00元','交易成功 2026-03-02 09:11:56','','20260302091156'],
+   ['消费 -2.00元','交易失败','','2026-03-02 07:08:09']];
+ const all=[];
+ const found=R.parse(tabs+last+earlier,after,true,all,boxes);
+ assert.equal(found[0].transitTime,'19:08:03');
+ assert.deepEqual(all.map(x=>!!x.booked),[false,true,true]);
+ const clash=[['消费 -4.00元','交易成功 2026-03-02 15:30:05','-1.00元','2026-03-02 15:35:05']];
+ const unknown=R.parse(tabs+last,after,true,[],clash)[0];
+ assert.equal(unknown.date,'');
+ assert.equal(unknown.amount,'');
+ assert.throws(()=>L.preview(db,[unknown],'unknown'));
+ assert.equal(scan(tabs+last.replace('交易成功','')+old).transitTime,newest.transitTime);
  console.log('PASS latest unbooked ride, precise duplicate checks across history, preview, edits and undo');
 }
 

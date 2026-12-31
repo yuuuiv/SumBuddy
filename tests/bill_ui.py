@@ -78,11 +78,11 @@ def run(browser, assets, width):
     p.reload()
     js("s=>receive('image',s)", rides)
     assert js("draft.length===1 && draft[0].transitTime==='11:13:32'")
-    p.locator('#rideChoices summary').click()
+    assert p.locator('#rideChoices').evaluate('e=>e.open')
     choices = p.locator('#rideChoices button')
     assert choices.count() == 3 and choices.nth(0).is_disabled()
     assert choices.nth(1).get_attribute('aria-pressed') == 'true'
-    assert '已选 1/2 笔' in p.inner_text('#rideChoices summary')
+    assert '识别 3 笔 · 已选 1 笔' in p.inner_text('#rideChoices summary')
     choices.nth(1).click()
     assert js("!draft.length && !document.querySelector('[data-act=review]')")
     choices.nth(1).click()
@@ -98,8 +98,11 @@ def run(browser, assets, width):
     tap('commit')
     assert js("page==='home' && m.history.length===3 && m.accounts[0].b===488")
     js("s=>receive('image',s)", rides)
-    assert js("page==='home' && !draft.length && m.history.length===3")
-    assert '已全部入账' in p.inner_text('#toast')
+    assert js("page==='edit' && !draft.length && m.history.length===3")
+    assert p.locator('#rideChoices button:disabled').count()==3
+    assert '漏识别' in p.inner_text('body')
+    tap('add')
+    assert js("draft[0].account==='上海交通卡' && draft[0].category==='交通' && !draft[0].amount")
     assert not errors, errors
     print('PASS: debit card matching, historical carry, transit picker and repeat imports', width)
     p.close()

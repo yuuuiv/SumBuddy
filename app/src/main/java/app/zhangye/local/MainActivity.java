@@ -247,6 +247,23 @@ public final class MainActivity extends Activity {
         String original=s.toString();
         if(s.length()>20000||s.length()==0){finishPicture(bitmap,original);return;}
         String[] rows=original.split("\n");
+        if(TransitRows.matches(original)&&bitmap.getWidth()<bitmap.getHeight()&&rows.length==centers.size()){
+            bg.execute(()->{
+                try{
+                    int screen=bitmap.getWidth(),w=Math.round(.46f*screen),h=bitmap.getHeight();
+                    int[] pixels=new int[w*h];
+                    bitmap.getPixels(pixels,0,w,screen/2,0,w,h);
+                    TransitRows grid=TransitRows.find(screen,w,h,pixels);
+                    if(grid!=null){
+                        String[] fields=grid.originals(rows,centers);
+                        runOnUiThread(()->readTransit(bitmap,original,grid,fields));
+                        return;
+                    }
+                }catch(RuntimeException|OutOfMemoryError ignored){}
+                runOnUiThread(()->finishPicture(bitmap,original));
+            });
+            return;
+        }
         OrderStrip strip=OrderStrip.find(rows,centers,bitmap.getWidth(),bitmap.getHeight());
         if(strip==null){finishPicture(bitmap,original);return;}
         try{
@@ -270,14 +287,48 @@ public final class MainActivity extends Activity {
             finishPicture(bitmap,original);
         }
     }
-    private void finishPicture(Bitmap bitmap,String text){
+    private void readTransit(Bitmap bitmap,String original,TransitRows grid,String[] fields){
+        if(isDestroyed()||reader==null){finishPicture(bitmap,original);return;}
+        try{
+            Bitmap region=Bitmap.createBitmap(grid.pixels,grid.width,grid.slot*fields.length,Bitmap.Config.ARGB_8888);
+            int scale=grid.width<500&&grid.pixels.length<1600000?2:1;
+            Bitmap crop=scale==1?region:Bitmap.createScaledBitmap(region,region.getWidth()*scale,region.getHeight()*scale,true);
+            if(crop!=region)region.recycle();
+            reader.process(InputImage.fromBitmap(crop,0)).addOnCompleteListener(task->{
+                String packed=null;
+                try{
+                    List<Text.Line> lines=new ArrayList<>();
+                    if(task.isSuccessful())for(Text.TextBlock b:task.getResult().getTextBlocks())lines.addAll(b.getLines());
+                    lines.removeIf(line->line.getBoundingBox()==null);
+                    lines.sort(Comparator.comparingInt(a->a.getBoundingBox().left));
+                    String[] retry=new String[fields.length];Arrays.fill(retry,"");
+                    for(Text.Line line:lines){
+                        Rect box=line.getBoundingBox();
+                        int i=box.centerY()/(grid.slot*scale);
+                        if(i>=0&&i<retry.length&&box.height()<=grid.slot*scale)retry[i]+=line.getText();
+                    }
+                    org.json.JSONArray pairs=new org.json.JSONArray();
+                    for(int i=0;i<fields.length;i+=2)pairs.put(new org.json.JSONArray()
+                        .put(fields[i]).put(fields[i+1]).put(retry[i]).put(retry[i+1]));
+                    packed=new JSONObject().put("text",original).put("pairs",pairs).toString();
+                }catch(Exception|OutOfMemoryError ignored){}
+                finally{
+                    crop.recycle();
+                    if(packed==null||packed.length()>55000)finishPicture(bitmap,original);
+                    else finishPicture(bitmap,packed,"transit");
+                }
+            });
+        }catch(RuntimeException|OutOfMemoryError ex){finishPicture(bitmap,original);}
+    }
+    private void finishPicture(Bitmap bitmap,String text){finishPicture(bitmap,text,"image");}
+    private void finishPicture(Bitmap bitmap,String text,String kind){
         bitmap.recycle();recognizing=false;
         if(reader!=null){reader.close();reader=null;}
         if(isDestroyed())return;
         if(text==null)error("本机识别失败，请换一张截图或输入文字");
         else if(text.trim().isEmpty())error("没有识别到文字，请换清晰的账单详情截图");
-        else if(text.length()>20000)error("图片文字太多，请只截一笔账单");
-        else event("image",text);
+        else if(text.length()>20000&&kind.equals("image"))error("图片文字太多，请只截一笔账单");
+        else event(kind,text);
     }
     private static void join(StringBuilder s,List<Text.Line> group){
         group.sort(Comparator.comparingInt(a->a.getBoundingBox().left));

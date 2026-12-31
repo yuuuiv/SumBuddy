@@ -31,7 +31,55 @@ public final class SheetRequestsTest {
         try{SheetRequests.prepare(q->f,a);throw new AssertionError("should have refused");}
         catch(SheetRequests.Invalid expected){}
     }
+    static JSONObject input(Object v)throws Exception{
+        String key=v instanceof Number?"numberValue":v.toString().startsWith("=")?"formulaValue":"stringValue";
+        return new JSONObject().put("userEnteredValue",new JSONObject().put(key,v));
+    }
+    static void sharedBill()throws Exception{
+        JSONObject fixture=fixture(false,false,false,false);
+        JSONArray tabs=fixture.getJSONArray("sheets");
+        tabs.remove(1);
+        JSONArray cells=tabs.getJSONObject(0).getJSONArray("data").getJSONObject(0)
+            .getJSONArray("rowData").getJSONObject(0).getJSONArray("values");
+        while(cells.length()<22)cells.put(new JSONObject());
+        for(int i=22;i<32;i++)cells.put(input("=IF(G39=\"\",\"\",\"分摊有效\")"));
+        cells.put(7,input("=IF(Y39=\"分摊有效\",\"已入账\",\"\")"));
+        JSONArray claims=new JSONArray();
+        for(int i=0;i<30;i++)claims.put(input(i==17?"=\"分摊-\"":i==26?"='收支流水'!Z6":"=1"));
+        JSONObject block=new JSONObject().put("startRow",64).put("rowData",
+            new JSONArray().put(new JSONObject().put("values",claims)));
+        tabs.put(new JSONObject().put("properties",new JSONObject().put("sheetId",13).put("title","朋友往来"))
+            .put("data",new JSONArray().put(block)));
+        JSONObject t=new JSONObject().put("kind","tx").put("id","ZY-meal").put("row",39)
+            .put("type","AA").put("date",46385).put("account","钱包").put("target","").put("memo","晚餐")
+            .put("ccy","CNY").put("amount",50).put("split","小光").put("shareStart",65)
+            .put("shareKeys",new JSONArray().put("收｜小光｜晚餐｜"+java.time.LocalDate.ofEpochDay(46385-25569)));
+        JSONArray ops=new JSONArray().put(t),writes=SheetRequests.prepare(q->fixture,ops);
+        if(writes.length()!=3||writes.toString().contains("formulaValue")||
+            writes.getJSONObject(0).getJSONObject("updateCells").getJSONObject("start").getInt("columnIndex")!=6)throw new AssertionError();
+        claims.getJSONObject(24).put("effectiveValue",new JSONObject().put("stringValue","occupied"));
+        refused(ops,fixture);
+        claims.getJSONObject(24).remove("effectiveValue");
+        t.put("split","另一个人");refused(ops,fixture);
+        tabs.remove(1);
+        cells.put(3,input("转账"));cells.put(5,input("换汇"));cells.put(6,input(500).put("note","retain"));
+        cells.put(7,input("=IF(G39>0,\"已入账\",\"\")"));
+        cells.put(8,input("=-C39").put("effectiveValue",new JSONObject().put("numberValue",-20)));
+        cells.put(9,input("=G39").put("effectiveValue",new JSONObject().put("numberValue",500)));
+        cells.put(15,input("M-demo"));
+        JSONObject old=new JSONObject().put("id","M-demo").put("ccy","CNY").put("date","2026-12-29").put("type","转账")
+            .put("account","钱包").put("target","外币").put("split",500).put("amount",20).put("category","").put("memo","换汇")
+            .put("posted",new JSONArray().put(-20).put(500));
+        JSONObject update=new JSONObject(old.toString()).put("split",480).put("posted",new JSONArray().put(-20).put(480));
+        JSONArray edit=new JSONArray().put(new JSONObject().put("kind","txEdit").put("id","M-demo")
+            .put("row",39).put("prior",old).put("next",update).put("targetCcy","JPY"));
+        JSONArray patch=SheetRequests.prepare(q->fixture,edit);
+        if(patch.length()!=1||patch.toString().contains("note")||patch.toString().contains("formulaValue"))throw new AssertionError();
+        cells.put(6,input(530));refused(edit,fixture);
+        cells.put(6,input("=500"));refused(edit,fixture);
+    }
     public static void main(String[] args)throws Exception{
+        sharedBill();
         JSONObject f=fixture(false,false,false,false);
         f.getJSONArray("sheets").remove(1);
         JSONArray row=f.getJSONArray("sheets").getJSONObject(0).getJSONArray("data").getJSONObject(0)

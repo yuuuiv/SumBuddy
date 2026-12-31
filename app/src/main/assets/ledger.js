@@ -426,6 +426,6 @@ const Ledger = (() => {
  function handoff(db){
    return {format:'zhangye.changes.v1',orders:copy(db.orders.filter(o=>o.local14||o.ship14)),demo:!!db.demo,base:db.asof,fxDate:db.fxDate,generated:day(),categoryEdits:copy(db.categoryEdits||[]),batches:db.batches.map(b=>({uid:b.uid,rows:b.rows.map(r=>({id:r.id,sheetId:r.sheetId,date:r.date,account:r.account,amount:r.amount,ccy:r.ccy,type:r.type,category:r.category||"",bookFx:r.bookFx??db.rates[r.ccy],target:r.target,memo:r.memo,split:r.split,...(r.legCcy?{legAmount:r.legAmount,legCcy:r.legCcy}:{}),order:r.order,...(r.basis?{basis:r.basis,person:r.person}:{}),...(r.accrual?{accrual:r.accrual,person:r.person}:{})}))}))};
  }
- return {types,positive,splitTypes,grouped,transferAmount,denomination,exchange,selectedRate,fxFields,feeTerms,originalUnits,fxMarker,payable,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff,rideKey,checkRide};
+ return {types,positive,splitTypes,grouped,transferAmount,denomination,exchange,selectedRate,fxFields,feeTerms,originalUnits,fxMarker,payable,day,round,clean,name,copy,amount,totals,replay,preview,validate,handoff,rideKey,checkRide,distribute};
 })();
 if(typeof module!=='undefined')module.exports=Ledger;

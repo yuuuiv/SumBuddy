@@ -10,17 +10,31 @@ const Reconcile=(()=>{
  const ta=o=>o.sheetId||o.id;
  const same=(a,b,keys)=>keys.every(k=>(a[k]??'')===(b[k]??''));
  const simple=t=>['支出','收入','退款','利息','手续费'].includes(t.type)&&!t.target&&!t.split;
+ const moving=t=>['转账','还款'].includes(t.type);
+ const shared=t=>L.splitTypes.includes(t.type);
  const categoryColumn=raw=>['期初分类','分类','账单分类'].includes(raw[0][0][21]);
  const onlyCategory=keys=>keys.length===1&&keys[0]==='category';
  const editable={date:'日期',account:'付款账户',amount:'原币金额',type:'类型',memo:'备注',category:'分类'};
+ const moveFields={date:'日期',account:'转出账户',amount:'转出金额',target:'转入账户',split:'转入金额',memo:'备注',category:'分类'};
+ function moveOK(db,book,t,posted=true){
+   const from=db.accounts.find(a=>a.n===t.account),to=db.accounts.find(a=>a.n===t.target);
+   if(!moving(t)||!from||!to||from===to||from.debt||!!to.debt!==(t.type==='还款')||
+     from.ccy!==t.ccy||[from,to].some(a=>book.A.get(a.n)!==a.ccy))return false;
+   const cross=to.ccy!==t.ccy,received=cross?t.split:t.amount;
+   return (cross?t.type==='转账'&&Number.isFinite(received):!t.split)&&
+     [from,to].every((a,i)=>{const n=i?received:t.amount;return n>0&&L.round(n,['JPY','KRW'].includes(a.ccy)?1:100)===n})&&
+     (!posted||t.posted?.[0]===-t.amount&&t.posted[1]===received);
+ }
  const eqT=(a,b)=>same(a,b,['date','account','amount','type','memo','target','split','ccy','category'])&&
    (a.ccy==='CNY'||!a.bookFx||!b.bookFx||L.round(a.bookFx,1e9)===L.round(b.bookFx,1e9));
- const closeT=(a,b)=>same(a,b,['date','account','amount','type','target']);
+ const closeT=(a,b)=>same(a,b,['date','account','amount','type','target'])&&
+   !(L.rideKey(a)&&L.rideKey(b)&&L.rideKey(a)!==L.rideKey(b));
  const eqO=(a,b)=>same(a,b,['title','gross','qty','tier']);
  const paid=o=>o.status==='已到账';
  const txRow=r=>({id:ta(r),date:r.date,account:r.account,amount:r.amount,type:r.type==='闲鱼到账'?'收入':r.type,
                   target:r.target||'',memo:r.memo||'',split:r.split||'',ccy:r.ccy,...(r.ccy!=='CNY'&&r.bookFx?{bookFx:r.bookFx}:{}),
-                  ...(r.type==='转账'&&r.legCcy?{split:r.legAmount,incoming:{ccy:r.legCcy,amount:r.legAmount}}:{}),
+                  ...(r.type==='转账'&&r.incoming?.amount&&r.incoming.ccy!==r.ccy?{split:r.incoming.amount,incoming:{ccy:r.incoming.ccy,amount:r.incoming.amount}}:
+                    r.type==='转账'&&r.legCcy?{split:r.legAmount,incoming:{ccy:r.legCcy,amount:r.legAmount}}:{}),
                   ...(r.settledCny?{settledCny:r.settledCny}:{})});
  const xy=id=>'XY-'+id;
  const pick=(a,i)=>a[i]||'';
@@ -30,7 +44,7 @@ const Reconcile=(()=>{
  const textT=t=>payment(t)?[t.date,t.account,t.type+' '+valueT(t),t.settledCny&&'冲减 ¥'+t.settledCny.toFixed(2),t.target.slice(2).split('｜').join(' · '),
    /^(朋友结清|分次结算) · /.test(t.memo)?'':t.memo].filter(Boolean).join(' · '):
    [t.date,t.account,t.type,t.ccy==='CNY'?t.amount+' '+t.ccy:valueT(t),t.target&&'→ '+t.target,
-    t.incoming&&t.incoming.amount+' '+t.incoming.ccy,t.memo].filter(Boolean).join(' · ');
+     t.incoming&&t.incoming.amount+' '+t.incoming.ccy,t.memo,shared(t)&&t.split].filter(Boolean).join(' · ');
  const textO=o=>{
    const parts=[info(o),o.status];
    if(o.qty)parts.push(o.qty+' 件');
@@ -55,6 +69,20 @@ const Reconcile=(()=>{
    return Object.assign(f,{ccy:c,nativeAmount:units,bookFx:fx});
  }
  function nativeFields(f){return L.denomination(f.ccy,f.nativeAmount,f.bookFx)}
+
+ // A shared bill creates one transaction. The sheet's existing formulas derive
+ // the receivables from column G. Never append a second, independent claim.
+ function shares(t){
+   ok(!t.target&&typeof t.split==='string'&&t.split.trim()&&(t.ccy==='CNY'||t.bookFx>0),'请核对分摊名单、账户和汇率');
+   const copy={...t},plan=L.distribute(copy,t.ccy,t.bookFx||1);
+   ok(plan.debts.every(f=>!/\s{2}/.test(f.person))&&!/\s{2}/.test(t.memo),
+     '请核对分摊昵称及项目中的空格 · '+t.memo);
+   return plan.debts;
+ }
+ function derived(t,f,rows){
+   const row=rows[f.row-5];
+   return row?.[17]==='分摊-'+String(t.row).padStart(4,'0')&&row[6]==='应收'&&row[15]===serial(t.date);
+ }
 
  function projects(rows,T){
    const F=new Map(),sources=new Map(),keys=new Set();
@@ -244,11 +272,38 @@ const Reconcile=(()=>{
      }else d.friends.push({id,person:f.person,title:f.title,...nativeFields(f),remain:f.direction==='应收'?f.amount:-f.amount});
      attach(id,f);down.push(describe(f)+' · 补入往来，现金不变');
    }
+   // Resolve the sheet key even when a phone edit preserved the original
+   // identifier of an already-settled split. Pre-register before settlements.
+   const sources=new Set(),titles=new Set([...remote.T.values()].filter(shared).map(t=>t.date+'|'+t.memo.toLowerCase()));
+   for(const b of db.batches.flatMap(x=>x.rows).filter(shared)){
+     const t=txRow(b),online=remote.T.get(t.id),title=t.date+'|'+t.memo.toLowerCase();
+     sources.add(t.id);
+     if(online&&!eqT({...t,category:online.category},online)){
+       conflicts.push('分摊已入账，名单或流水有变化，请核对原行 · '+t.memo);continue;
+     }
+     if(!online&&titles.has(title)){conflicts.push('表格已有同日同名分摊 · '+t.memo);continue}
+     titles.add(title);
+     for(const item of shares(t)){
+       const key=item.id,id=b.splitKeys?.find(x=>x.person===item.person)?.id||key;
+       if(refs.has(id)||byKey.has(key)||!online&&reserved.has(key.toLowerCase())){
+         conflicts.push('分摊与现有往来重名 · '+key);continue;
+       }
+       reserved.add(key.toLowerCase());
+       attach(id,online?remote.F.get(key):{id:key,key,person:item.person,title:t.memo,direction:'应收',
+         date:serial(t.date),amount:item.remain,remain:item.remain});
+     }
+   }
+   for(const t of remote.T.values())if(shared(t)&&!sources.has(t.id)&&!base.T.has(t.id)){
+     for(const item of shares(t)){
+       if(refs.has(item.id))conflicts.push('分摊与现有往来重名 · '+item.id);
+       else attach(item.id,remote.F.get(item.id));
+     }
+   }
    // Include new standalone projects created in Sheets. Keep original grouped/FX rows in the imported book.
    for(const [key,f] of remote.F){
      if(byKey.has(key)||base.F.has(key)||(!f.remain&&[...base.T.values()].some(t=>t.target===key&&payment(t))))continue;
      const r=remote.rows[f.row-5];
-     if(!['应收','应付'].includes(r[6])||r[14]||!f.ccy&&(r[8]||r[7]!==f.amount)||base.F.size===0&&f.row<1270)continue;
+     if(/^分摊-/.test(r[17])||!['应收','应付'].includes(r[6])||r[14]||!f.ccy&&(r[8]||r[7]!==f.amount)||base.F.size===0&&f.row<1270)continue;
      d.friends.push({id:key,person:f.person,title:f.title,...nativeFields(f),remain:f.direction==='应收'?f.amount:-f.amount});
      attach(key,f);down.push(describe(f)+' · 表格往来，不补记收支');
    }
@@ -324,7 +379,17 @@ const Reconcile=(()=>{
      O.set(id,o);
    }
    for(const id of T.keys())if(id.startsWith('XY-'))ok(O.get(id.slice(3))?.status==='已到账','闲鱼流水找不到已到账订单 · '+id);
-   return {T,O,A,lastT,lastO,rows:raw[4],...projects(raw[4],T)};
+   const friends=projects(raw[4],T);
+   let shareCount=0;
+   for(const t of T.values())if(shared(t)&&tx[t.row-5][7]==='已入账'){
+     for(const item of shares(t)){
+       const f=friends.F.get(item.id);
+       ok(f&&derived(t,f,raw[4])&&f.amount===item.remain&&f.row===65+shareCount,
+         '分摊来源、应收金额或顺序不符 · '+t.memo+' · '+item.person);
+       shareCount++;
+     }
+   }
+   return {T,O,A,lastT,lastO,shareCount,rows:raw[4],...friends};
  }
  // Keep a comparison baseline. Never write the imported archive, portfolio or account balances.
  function bind(raw){
@@ -366,6 +431,15 @@ const Reconcile=(()=>{
    for(const op of ops){
      if(op.kind==='sub')continue;
      if(op.kind==='txEdit'){
+       if(moving(op.prior)){
+         const {prior:a,next:b}=op;
+         for(const [t,k] of [[a,-1],[b,1]]){
+           if(a.account!==b.account||a.amount!==b.amount)move(t.account,-k*t.amount,t.ccy);
+           if(a.target!==b.target||(a.split||a.amount)!==(b.split||b.amount))move(t.target,k*(t.split||t.amount),op.targetCcy);
+         }
+         net+=((b.split||b.amount)-(a.split||a.amount))*op.targetRate-(b.amount-a.amount)*op.sourceRate;
+         continue;
+       }
        for(const [t,sign] of [[op.prior,-1],[op.next,1]]){
          const inc=sign*(L.positive.includes(t.type)?1:-1)*t.amount;
          if(op.prior.account!==op.next.account||op.prior.amount!==op.next.amount||op.prior.type!==op.next.type)
@@ -393,7 +467,10 @@ const Reconcile=(()=>{
      }
      const inc=(L.positive.includes(op.type)?1:-1)*op.amount;
      move(op.account,inc,op.ccy);
-     if(payment(op)){
+     if(shared(op)){
+       receivable+=op.shareTotal;
+       net+=op.shareTotal-L.round(op.amount*(op.bookFx||1));
+     }else if(payment(op)){
        const cleared=op.settledCny||op.amount;
        if(op.type==='往来收款')receivable-=cleared;else payable-=cleared;
      }else if(op.incoming){
@@ -437,11 +514,16 @@ const Reconcile=(()=>{
    const changes=[];
    for(const [id,old] of base.T){
      const next=cloud.T.get(id);
-     if(!next||eqT(old,next)||!simple(old)||!simple(next)||id.startsWith('XY-'))continue;
-     const keys=Object.keys(editable).filter(k=>old[k]!==next[k]);
+     if(!next||eqT(old,next)||id.startsWith('XY-'))continue;
+     const move=moving(old)&&old.type===next.type;
+     if(!move&&(!simple(old)||!simple(next)))continue;
+     const labels=move?moveFields:editable;
+     const keys=Object.keys(labels).filter(k=>old[k]!==next[k]);
      const where='收支流水第 '+next.row+' 行 · '+next.date+' · '+(next.memo||id);
      const opening=db.sheet14.raw[0][old.row-5][7]==='期初已计';
      const categoryOnly=onlyCategory(keys)&&categoryColumn(raw)&&old.bookFx===next.bookFx;
+     if(move)ok(!opening&&moveOK(db,base,old)&&moveOK(db,cloud,next)&&base.A.get(old.target)===cloud.A.get(next.target),
+       where+' · 请核对转账两端账户及实际金额');
      ok(raw[0][next.row-5][7]===(opening?'期初已计':'已入账')&&
        (!opening||keys.every(k=>k==='memo'||k==='category'))&&
        (opening||serial(next.date)>=46381)&&next.date<=L.day()&&
@@ -452,7 +534,7 @@ const Reconcile=(()=>{
        where+' · 请核对期初、日期、分类、账户或入账汇率');
      m??=L.replay(db);
      const r=m.history.find(x=>ta(x)===id);
-     ok(r&&simple(r)&&!r.order&&!r.basis&&!r.accrual&&r.ccy===next.ccy,where+' · 本机缺少匹配的普通收支');
+     ok(r&&(move?r.type===old.type:simple(r))&&!r.order&&!r.basis&&!r.accrual&&r.ccy===next.ccy,where+' · 本机缺少匹配的流水');
      const local={...txRow(r),category:r.category??old.category};
      const change={},diff=[];
      for(const k of keys){
@@ -460,7 +542,7 @@ const Reconcile=(()=>{
        if(local[k]!==old[k]){
          const key=id+':'+k,side=decisions?.get(key);
          const selected=side==='sheet'||side==='phone'?side:'';
-         choices.push({id:key,txId:id,field:k,label:editable[k],ccy:next.ccy,row:next.row,
+         choices.push({id:key,txId:id,field:k,label:labels[k],ccy:k==='split'?cloud.A.get(next.target):next.ccy,row:next.row,
            date:old.date,memo:old.memo,original:old[k],phone:local[k],sheet:next[k],selected});
          if(selected!=='sheet'){
            if(selected==='phone')marked.add(r.id);
@@ -468,7 +550,7 @@ const Reconcile=(()=>{
          }
        }
        change[k]=next[k];
-       diff.push(editable[k]+'：'+(local[k]||'空')+' → '+(next[k]||'空'));
+       diff.push(labels[k]+'：'+(local[k]||'空')+' → '+(next[k]||'空'));
      }
      changes.push({id,next,where,r,local,change,diff,matched:eqT(local,next)});
    }
@@ -481,6 +563,10 @@ const Reconcile=(()=>{
        m=L.replay(db);
      }else if(diff.length){
        const input={...C.makeDraft(db,m,r.id).input,...change};
+       if(moving(next)){
+         input.split='';
+         input.legAmount=change.split??(local.split||input.amount);
+       }
        const result=C.saveRow(db,m,r.id,input);
        const actual={...txRow(result.changed),category:result.changed.category||''};
        ok(eqT(actual,{...local,...change}),where+' · 更正后字段不一致，请核对');
@@ -580,25 +666,6 @@ const Reconcile=(()=>{
        down.push('本机订单 · '+info(next)+' · 改为鱼小铺 · '+(r?'实收':'待收')+' ¥'+(r?.amount??o.net).toFixed(2)+' → ¥'+next.net.toFixed(2));
      }
    }
-   // Only dates/amounts may change on posted domestic transfers. Check
-   // both posted legs on both snapshots before touching either balance.
-   for(const [id,old] of base.T){
-     const next=cloud.T.get(id);
-     if(!next||old.type!=='转账'||old.ccy!=='CNY'||old.split||eqT(old,next)||
-       !eqT({...old,date:next.date,amount:next.amount},next))continue;
-     const valid=(t,book,source)=>t.amount>0&&L.round(t.amount)===t.amount&&t.posted[0]===-t.amount&&
-       t.posted[1]===t.amount&&source[0][t.row-5][7]==='已入账'&&t.account!==t.target&&
-       [t.account,t.target].every(n=>book.A.get(n)==='CNY'&&db.accounts.some(a=>a.n===n&&a.ccy==='CNY'&&!a.debt));
-     ok(valid(old,base,db.sheet14.raw)&&valid(next,cloud,raw)&&serial(next.date)>=46381&&next.date<=L.day(),
-       '请核对转账日期和两端入账金额 · '+id);
-     const r=history(id);
-     ok(r&&r.incoming?.amount===r.amount&&r.incoming.ccy==='CNY'&&!r.legCcy&&
-       [old,next].some(t=>same(r,t,['date','account','target','type','amount','ccy'])),
-       '本机转账也有改动，请核对 · '+id);
-     if(r.amount!==next.amount||r.date!==next.date)correct(r,next);
-     down.push(next.account+' → '+next.target+' · '+old.date+' '+valueT(old)+' → '+next.date+' '+valueT(next));
-     base.T.set(id,next);
-   }
    return db;
  }
  function ledgerPlan(db,raw,decisions,fieldDecisions){
@@ -617,13 +684,37 @@ const Reconcile=(()=>{
    const edited=new Set();
    for(const x of db.categoryEdits||[])marked.add(x.id);
    for(const r of L.replay(db).history){
-     if(r.basis||!simple(r)||r.order||r.accrual)continue;
+     if(r.basis||!simple(r)&&!moving(r)||r.order||r.accrual)continue;
      const local=txRow(r),old=base.T.get(local.id),current=cloud.T.get(local.id);
-     if(!old||!current||!simple(old)||local.id.startsWith('XY-'))continue;
+     if(!old||!current||local.id.startsWith('XY-'))continue;
+     const move=moving(r)&&r.type===old.type;
+     if(!move&&(!simple(r)||!simple(old)))continue;
      const opening=local.id.startsWith('L-');
      if(!marked.has(r.id)&&!local.id.startsWith('ZY-'))continue;
      local.category=categoryColumn(raw)?r.category??old.category:old.category;
-     const fields=Object.keys(editable).filter(k=>local[k]!==old[k]);
+     const labels=move?moveFields:editable;
+     const fields=Object.keys(labels).filter(k=>local[k]!==old[k]);
+     if(move){
+       const targetCcy=cloud.A.get(current.target);
+       if(opening||!moveOK(db,cloud,current)||!moveOK(db,cloud,local,false)||!eqT(old,current)||
+          cloud.A.get(local.target)!==targetCcy||local.ccy!==old.ccy||serial(local.date)<46381||local.date>L.day()||
+          (local.split&&local.target!==old.target&&!local.id.startsWith('ZY-'))){
+         if(marked.has(r.id))skips.push('转账 '+local.id+' · 请核对两端账户、币种、日期及实际到账金额');
+         continue;
+       }
+       if(!fields.length){edited.add(r.id);continue}
+       if(!marked.has(r.id)&&!onlyCategory(fields))continue;
+       // Reuse the verified original rate and formulas. G is the actual
+       // incoming amount for a cross-currency transfer, not a split list.
+       const next={...current,...Object.fromEntries(fields.map(k=>[k,local[k]])),posted:[-local.amount,local.split||local.amount]};
+       const rate=n=>MarketData.activeFX(db,db.accounts.find(x=>x.n===n));
+       ops.push({kind:'txEdit',id:current.id,row:current.row,prior:current,next,targetCcy,
+         sourceRate:rate(local.account),targetRate:rate(local.target)});
+       up.push('更新转账第 '+current.row+' 行 · '+local.id+' · '+local.account+' → '+local.target+' · '+
+         fields.map(k=>labels[k]+'：'+(old[k]||'空')+' → '+(local[k]||'空')+
+           (k==='split'?' '+targetCcy:k==='amount'?' '+local.ccy:'')).join(' · '));
+       edited.add(r.id);continue;
+     }
      if(!fields.length){
        if(eqT(old,local))edited.add(r.id);
        continue;
@@ -682,7 +773,7 @@ const Reconcile=(()=>{
    const byid=new Map(m.history.filter(x=>!x.basis).map(x=>mapTx(x)).map(t=>[t.id,t]));
    if(categoryColumn(raw))for(const r of m.history){
      const t=byid.get(ta(r));
-     if(t&&simple(t))t.category=r.category||'';
+     if(t&&(simple(t)||shared(t)||moving(t)))t.category=r.category||'';
    }
    const local=new Map(m.orders.map(x=>[x.id,x]));
    const mobile=new Map(db.orders.map(o=>[o.id,o]));
@@ -698,6 +789,7 @@ const Reconcile=(()=>{
    };
    const ordinary=t=>currency(t)&&supported.includes(t.type)&&!t.split&&
      (['转账','还款'].includes(t.type)?matching(t.target,t.ccy)&&t.account!==t.target&&!!a.get(t.target).debt===(t.type==='还款'):!t.target);
+   const splitBill=t=>fx&&shared(t)&&currency(t)&&!t.target&&!!t.split;
    function crossTransfer(t){
      const leg=t.incoming;
      if(!leg||t.type!=='转账'||leg.ccy===t.ccy||!currency(t)||!matching(t.target,leg.ccy)||
@@ -718,7 +810,7 @@ const Reconcile=(()=>{
    }
    const similar=(rows,t)=>Array.from(rows).find(x=>x.id!==t.id&&closeT(x,t)&&
       !(x.id.startsWith('XY-')&&t.id.startsWith('XY-')));
-   let tr=remote.lastT,or=remote.lastO;
+   let tr=remote.lastT,or=remote.lastO,shareCount=remote.shareCount;
    // A paid order and its receipt must pass all checks together or neither is sent.
    for(const [id,o] of remote.O){
      const here=local.get(id),source=mobile.get(id),already=byid.get(xy(id));
@@ -744,7 +836,8 @@ const Reconcile=(()=>{
        down.push('已在表格登记，仅关联订单 · '+textO(o));
      }
    }
-   for(const [id,t] of remote.T){
+   // Restore the shared expense before any of its receipts, even in a sorted sheet.
+   for(const [id,t] of [...remote.T].sort((a,b)=>Number(shared(b[1]))-Number(shared(a[1])))){
      const here=byid.get(id);
      if(base.T.has(id)){if(!here)conflicts.push('本机缺少已同步流水 · '+id);continue}
      if(here){
@@ -754,10 +847,15 @@ const Reconcile=(()=>{
      }
      if(serial(t.date)<46381){conflicts.push('线上新增期初记录，请单独核实 · '+textT(t));continue}
      const leg=postedLeg(t);
-     if(!(ordinary(t)||settle(t)||leg)||t.type==='收入'&&a.get(t.account).debt||serial(t.date)>serial(L.day())||t.amount<=0||L.round(t.amount)!==t.amount){
+     if(!(ordinary(t)||settle(t)||leg||splitBill(t))||t.type==='收入'&&a.get(t.account).debt||serial(t.date)>serial(L.day())||t.amount<=0||L.round(t.amount)!==t.amount){
        conflicts.push('需单独核实线上流水 · '+id);continue;
      }
      if(similar(byid.values(),t)){conflicts.push('与本机流水相似 · '+textT(t));continue}
+     if(splitBill(t)){
+       const {row,posted,...r}=t;
+       d.batches.push({uid:'sheet-split-'+id,fromSheet:true,rows:[{...r,fromSheet:true}]});
+       down.push(textT(t)+' · 同步分摊应收');continue;
+     }
      if(settle(t)){
        const target=fx.byKey.get(t.target);
        const {row,posted,...r}=t;
@@ -785,7 +883,7 @@ const Reconcile=(()=>{
    }
    for(const batch of db.batches)for(const b of batch.rows){
      const t=mapTx(b),prev=remote.T.get(t.id);
-     if(simple(t)&&categoryColumn(raw)&&b.category)t.category=b.category;
+     if((simple(t)||shared(t)||moving(t))&&categoryColumn(raw)&&b.category)t.category=b.category;
      if(!fx&&(b.basis==='权责发生'||b.accrual)){
        skips.push(textT(t)+' · 旧快照缺少往来表，请联网重新读取');continue;
      }
@@ -814,6 +912,16 @@ const Reconcile=(()=>{
          }
          if(!(t.settledCny>0))conflicts.push('请核实外币结算折算额 · '+t.target);
        }
+     }else if(shared(t)){
+       if(!splitBill(t)||!/^ZY-[a-zA-Z0-9-]{3,90}$/.test(t.id)){
+         conflicts.push('请核对分摊账户、币种及往来表 · '+textT(t));continue;
+       }
+       const items=shares(t);
+       t.shareStart=65+shareCount;
+       t.shareKeys=items.map(f=>f.id);
+       t.shareTotal=L.round(items.reduce((s,f)=>s+f.remain,0));
+       shareCount+=items.length;
+       if(shareCount>1200){conflicts.push('朋友往来分摊区已满');continue}
      }else if(t.incoming){
        if(!crossTransfer(t)){conflicts.push('跨币转账两端账户、币种或金额不符 · '+textT(t));continue}
      }else if(!ordinary(t)||!(/^(XY-\d{19}|ZY-[0-9a-zA-Z-]{3,90})$/.test(t.id))){
@@ -827,7 +935,9 @@ const Reconcile=(()=>{
        ops.push(online?{...changed,kind:'change',row:online.row,was:online.status}:{...changed,kind:'new',row:++or});
        up.push(textO(changed));
      }
-     ops.push({...t,kind:'tx',date:serial(t.date),row:++tr});up.push(textT(t)+(t.category?' · 分类 '+t.category:''));
+     ops.push({...t,kind:'tx',date:serial(t.date),row:++tr});
+     up.push(textT(t)+(t.category?' · 分类 '+t.category:'')+(shared(t)?
+       ' · 本人 ¥'+L.round(t.amount*(t.bookFx||1)-t.shareTotal).toFixed(2)+' · 朋友应收 ¥'+t.shareTotal.toFixed(2):''));
    }
    if(tr>1205||or>250||ops.length>80)conflicts.push('超出表格容量或单次 80 项限制，请先核对原表');
    const remaining=fx&&!conflicts.length?verifyFriends(d,fx.refs,ops,conflicts,review.apart,cloud):[];
@@ -864,6 +974,8 @@ const Reconcile=(()=>{
        ok(f&&eqF(op,f)&&op.row===f.row,'往来回读不符 · '+op.title);
      }else if(op.kind==='tx'){
        const t=remote.T.get(op.id);
+       if(shared(op))ok(t?.row===op.row&&op.shareKeys.every((key,i)=>remote.F.get(key)?.row===op.shareStart+i),
+         '分摊与应收回读不符 · '+op.memo);
        if(op.incoming)ok(t?.row===op.row&&t.posted?.[0]===-op.amount&&t.posted[1]===op.incoming.amount&&
          remote.A.get(op.target)===op.incoming.ccy,'跨币转账两端回读不符 · '+op.id);
        ok(t&&(op.ccy==='CNY'||t.bookFx>0)&&eqT(t,{...op,date:day(op.date)}),'未核实流水 · '+op.id);
@@ -880,7 +992,8 @@ const Reconcile=(()=>{
      ok(Number.isFinite(v)&&L.round(v)===x.next,'表格余额回读不符 · '+x.name+'。请检查公式或其他改动');
    }
    const allowed=new Set(p.ops.filter(x=>x.kind!=='sub').map(x=>x.id));
-   for(const [key,f] of remote.F)ok(original.F.has(key)||allowed.has(f.id),'核验时发现新的往来，请重新同步');
+   const generated=new Set(p.ops.flatMap(x=>x.shareKeys||[]));
+   for(const [key,f] of remote.F)ok(original.F.has(key)||allowed.has(f.id)||generated.has(key),'核验时发现新的往来，请重新同步');
    for(const k of ['T','O'])for(const [id,item] of remote[k]){
      const old=original[k].get(id);
      ok(allowed.has(id)||old&&(k==='T'||old.status===item.status),'核验时发现另一项变更，请重新同步');

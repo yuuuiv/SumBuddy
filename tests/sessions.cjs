@@ -79,6 +79,14 @@ const only={...data,positions:data.positions.slice(0,1),securities:data.securiti
 const first=I.snapshot(only,jan,only);
 assert.equal(first.closed,true);
 assert.equal(first.groups[0].missing.length,0);
+const saturday='2027-01-09';
+const staleWeekend={...only,securities:[{...only.securities[0],q:100,
+ last:{at:saturday+' 15:00:01',p:11,close:10.35,feed:true}}]};
+const off=I.snapshot(staleWeekend,saturday,staleWeekend);
+assert.equal(off.groups[0].closed,'周末休市');
+assert.equal(off.rows.length,0);
+assert.equal(off.total,0);
+assert.equal(off.groups[0].missing.length,0);
 assert.equal(changes([I.snapshot(only,dec,only),first]).partial,false);
 const missing=I.snapshot(only,'2027-01-04',only);
 assert.deepEqual(missing.groups[0].missing,['境内']);

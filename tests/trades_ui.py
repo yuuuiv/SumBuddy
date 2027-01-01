@@ -12,6 +12,9 @@ def check(browser, assets, width, theme):
     errors = []
     page.on('pageerror', lambda err: errors.append(str(err)))
     route_assets(page, assets)
+    # The fixture includes two A-share closes and a US trade. Freeze a
+    # regular session in both markets, including across the reload below.
+    page.add_init_script("Date.now=()=>Date.parse('2026-12-23T23:15:00+08:00')")
     page.add_init_script("""window.App={
         appearance:()=>'%s',night:()=>false,load:()=>localStorage.book||'',ready(){},
         save(s){localStorage.book=s;window.saves++;return true},

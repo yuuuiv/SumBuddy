@@ -68,17 +68,71 @@ const Market=(()=>{
   const full=s.length===10?s+' 00:00:00':s,ms=Date.parse(full.replace(' ','T')+'+08:00');
   return Number.isFinite(ms)&&fmt(ms)===full;
  }
+ const eastern=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
  function marketNow(us,now){
   if(!us)return fmt(now);
-  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(now));
+  const parts=eastern.formatToParts(new Date(now));
   const v={};for(const part of parts)v[part.type]=part.value;
   return v.year+'-'+v.month+'-'+v.day+' '+v.hour+':'+v.minute+':'+v.second;
  }
- // Only public symbols and disclosure references cross the price bridge.
+ // Exchange dates, never the device date or a civil working-day calendar.
+ // SSE/SZSE annual notices (inclusive MMDD ranges). Working weekends stay closed.
+ const cnDays=new Map(),usDays=new Map();
+ const isoDay=(year,md)=>year+'-'+md.slice(0,2)+'-'+md.slice(2);
+ const festivals=['元旦','春节','清明节','劳动节','端午节','中秋节','国庆节'];
+ for(const [year,schedule] of Object.entries({
+   2023:'0101-0102 0121-0127 0405 0429-0503 0622-0624 0929-0930 1001-1006',
+   2024:'0101 0209-0217 0404-0406 0501-0505 0610 0915-0917 1001-1007',
+   2025:'0101 0128-0204 0404-0406 0501-0505 0531-0602 - 1001-1008',
+   2026:'0101-0103 0215-0223 0404-0406 0501-0505 0619-0621 0925-0927 1001-1007',
+   2027:'0101-0103 0205-0213 0403-0405 0501-0505 0609 0915 1001-1007'
+ })){
+   schedule.split(' ').forEach((range,i)=>{
+     if(range==='-')return;
+     const [first,last=first]=range.split('-');
+     const name=year==='2025'&&i===6?'国庆中秋':festivals[i];
+     for(let ms=Date.parse(isoDay(year,first)),end=Date.parse(isoDay(year,last));ms<=end;ms+=86400000)
+       cnDays.set(new Date(ms).toISOString().slice(0,10),name);
+   });
+ }
+ // NYSE cash equities. Dates already include observed holidays. In 2028
+ // New Year's Day falls on Saturday without a substitute trading day.
+ const holidays=['元旦','马丁·路德·金纪念日','总统日','耶稣受难日','阵亡将士纪念日','六月节','独立日','劳工节','感恩节','圣诞节'];
+ for(const [year,schedule] of Object.entries({
+   2023:'0102 0116 0220 0407 0529 0619 0704 0904 1123 1225',
+   2024:'0101 0115 0219 0329 0527 0619 0704 0902 1128 1225',
+   2025:'0101 0120 0217 0418 0526 0619 0704 0901 1127 1225',
+   2026:'0101 0119 0216 0403 0525 0619 0703 0907 1126 1225',
+   2027:'0101 0118 0215 0326 0531 0618 0705 0906 1125 1224',
+   2028:'- 0117 0221 0414 0529 0619 0704 0904 1123 1225',
+   2029:'0101 0115 0219 0330 0528 0619 0704 0903 1122 1225'
+ }))schedule.split(' ').forEach((md,i)=>{if(md!=='-')usDays.set(isoDay(year,md),holidays[i])});
+ usDays.set('2025-01-09','全国哀悼日');
+ const early=new Set([
+   '2023-07-03','2023-11-24','2024-07-03','2024-11-29','2024-12-24',
+   '2025-07-03','2025-11-28','2025-12-24','2026-11-27','2026-12-24','2027-11-26',
+   '2028-07-03','2028-11-24','2029-07-03','2029-11-23','2029-12-24'
+ ]);
+ function closure(us,day){
+   const name=(us?usDays:cnDays).get(day);
+   if(name)return name+'休市';
+   return [0,6].includes(new Date(day).getUTCDay())?'周末休市':'';
+ }
+ const closeTime=(us,day)=>us?(early.has(day)?'13:00:00':'16:00:00'):'15:00:00';
+ function nextSession(us,day){
+   let ms=Date.parse(day);
+   for(let i=0;i<16;i++){
+     const next=new Date(ms+=86400000).toISOString().slice(0,10);
+     if(next<'2023-01-01'||next>(us?'2029-12-31':'2027-12-31'))return '';
+     if(!closure(us,next))return next;
+   }
+   return '';
+ }
  function usSession(now=Date.now()){
   const at=marketNow(true,now),day=at.slice(0,10);
-  return ![0,6].includes(new Date(day).getUTCDay())&&at.slice(11)>='09:30:00'&&at.slice(11)<='16:05:00'?day:'';
+  return !closure(true,day)&&at.slice(11)>='09:30:00'&&at.slice(11)<closeTime(true,day)?day:'';
  }
+ // Only public symbols and disclosure references cross the price bridge.
  function request(d){
   const v=(d.securities||[]).filter(t=>!d.manualMarks?.[t.g]&&(t.q||t.fills?.at(-1)?.date===marketNow(key(t).startsWith('us'),Date.now()).slice(0,10)));
   const symbols=[...new Set(v.filter(t=>!t.disclosure&&!t.icbc).map(key))].join(',');
@@ -97,7 +151,7 @@ const Market=(()=>{
  const unitPrice=(t,p)=>t.wm?p.toFixed(6):Number(p).toLocaleString('en-US',{maximumFractionDigits:9});
  function inspect(d,raw,now=Date.now(),usOnly=false){
   const east=new Map(),data=new Map(),states={},patch={};let num=0,failed=0;
-  const status=(k,msg)=>{states[k]=msg;if(!msg)num++;else if(msg!=='暂无更新')failed++};
+  const status=(k,msg,closed='')=>{states[k]=msg;if(!msg)num++;else if(msg!=='暂无更新'&&msg!==closed)failed++};
   for(const line of String(raw).slice(0,12000).trim().split('\n')){
    const [id,val,second,at,sell,rest]=line.trim().split('|');
    if(sell==='east'&&rest===undefined&&/^us[A-Z]{1,6}$/.test(id)&&validAt(at)&&at.length===19&&
@@ -138,16 +192,19 @@ const Market=(()=>{
    // Upgrade a cached tick in place after the market closes, without repricing it.
    const fillClose=!fund&&q&&q.at===prev.at&&q.p===prev.p&&prev.feed&&!prev.close;
    if(!t.q&&!q)return t;
+   const closed=fund?'':closure(us,marketNow(us,now).slice(0,10));
+   const day=q?.at.slice(0,10),time=q?.at.slice(11);
    let state='';
-   if(!q)state='未取到报价';
+   if(!q)state=closed||'未取到报价';
    else if(q.at>marketNow(us,now+300000)||fund!==(q.at.length===10))state='报价时间异常';
+   else if(!fund&&closure(us,day))state=closed||'交易时段待核实';
    else if(q.at===prev.at&&q.p!==prev.p)state='同一时点报价不同';
-   else if(q.at<prev.at||q.at===prev.at&&!fillClose||(!t.last&&q.at.slice(0,10)===t.d&&!t.track))state='暂无更新';
+   else if(q.at<prev.at||q.at===prev.at&&!fillClose||(!t.last&&day===t.d&&!t.track))state=closed||'暂无更新';
    else if(!fund&&(!validPrice(q.second)||Math.abs(q.p/q.second-1)>.3))state='昨收待核实';
    else if(Math.abs(q.p/prev.p-1)>(fund ? .08 : .30))state='波动待核实';
-   else if(!fund&&([0,6].includes(new Date(q.at.slice(0,10)+'T00:00:00Z').getUTCDay())||
-     (us?(q.at.slice(11)<'09:30:00'||q.at.slice(11)>'16:15:00'):(q.at.slice(11)<'09:25:00'||q.at.slice(11)>'17:59:59'))))state='交易时段待核实';
-   status(k,state);
+   else if(!fund&&(us?(time<'09:30:00'||time>(early.has(day)?'13:15:00':'16:15:00')):
+     (time<'09:25:00'||time>'17:59:59')))state='交易时段待核实';
+   status(k,state,closed);
    return state?t:{...t,last:{p:q.p,at:q.at,feed:true,...(q.east?{east:true}:{}),...(fund?{}:{close:q.second})}};
   });
   return {patch,states,num,failed,total:Object.keys(states).length,seen:fmt(now)};
@@ -221,7 +278,7 @@ const Market=(()=>{
    const [,spot,cash,at,sell]=lines[0];
    return asSell({p:+spot,second:+cash,at,sell:+sell},now);
  }
- return {usSession,marketNow,sample,selling,quote,inspect,request,provider,name,unitPrice,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
+ return {closure,closeTime,nextSession,usSession,marketNow,sample,selling,quote,inspect,request,provider,name,unitPrice,validDate:s=>typeof s==="string"&&s.length===10&&validAt(s),key,aum,latest,mark,photo,activeFX,value,attach,compatible,fx,fmt,validate};
 })();
 if(typeof module!=='undefined')module.exports=Market;
 

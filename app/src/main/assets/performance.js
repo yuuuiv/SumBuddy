@@ -57,13 +57,13 @@ const PerformanceUI=(()=>{
    const first=items[0],amount=L.round(items.reduce((sum,x)=>sum+x.total,0));
    const rows=items.flatMap(x=>x.rows);
    const missing=x=>x.missing.length||x.pending.length;
-   const incomplete=scope?parts.some(x=>{
+   // Exchange holidays carry no quote obligation, even across long closures.
+   // A genuine missing session in the middle of a period still matters.
+   const partial=parts.some(x=>{
+     if(!scope)return !x.rows.length&&!x.closed||x.groups.some(missing);
      const g=x.groups[scope-1];
-     // A blank trading day can be a market holiday. Bank disclosures and
-     // currency samples explicitly tell us which values are unavailable.
-     return (g.rows.length||scope>=4)&&missing(g);
-   }):items.some(x=>x.groups.some(missing));
-   const partial=incomplete||!scope&&items.length<n||R.span(start,first.day||start)>6||R.span(items.at(-1).day||end,end)>6;
+     return (scope!==2||g.rows.length)&&missing(g);
+   });
    const opening=scope?{base:first.base}:I.opening(db,m,start,today,entry);
    const base=opening.base;
    const annual=scope&&(partial||rows.some(x=>x.traded||x.wallet||x.carried&&!x.base))?null:R.annual(amount,base,n);
@@ -90,7 +90,8 @@ const PerformanceUI=(()=>{
        row.annual=i>=3&&row.count<len?null:R.annual(row.cny,row.base,len);
      }
      const rows=[...map.values()].sort((a,b)=>Math.abs(b.cny)-Math.abs(a.cny));
-     return {key:g.key,label:g.label,rows,missing:[],pending:[],range:true,focus:!!state.scope,
+     const closed=parts.every(x=>x.groups[i].closed)?'区间休市':'';
+     return {key:g.key,label:g.label,rows,missing:[],pending:[],range:true,closed,focus:!!state.scope,
        estimate:result?.estimate,partial:result?.partial,count:result?.count||0,annual:result?.annual,total:result?.amount||0};
    });
    return state.scope?[groups[state.scope-1]]:groups;
@@ -105,10 +106,10 @@ const PerformanceUI=(()=>{
  }
  function reason(g,current){
    const key=g.key;
+   if(g.closed)return g.closed;
    if(g.range)return '无区间记录';
    if(key==='us'||key==='cn'){
      const us=key==='us',at=Market.marketNow(us,Date.now());
-     if([0,6].includes(new Date(state.end).getUTCDay()))return '周末休市';
      if(current&&(at.slice(0,10)<state.end||at.slice(11)<'09:30:00'))return us?'美东未开盘':'尚未开盘';
      return g.missing.length?'缺当日行情':'无持仓';
    }
@@ -132,18 +133,31 @@ const PerformanceUI=(()=>{
    const body=a>=10000&&compact?(a/1e4).toFixed(a>=1e5?0:1)+'万':a.toFixed(compact&&state.rate&&a>=100?0:2);
    return s+body+(state.rate?'%':'');
  }
- function tile(label,start,end,compact=false){
+ function closureLabel(start,end){
+   const scope=state.scope;
+   if(scope&&scope!==1&&scope!==3||start>end)return '';
+   if(start===end){
+     if(scope)return Market.closure(scope===3,start);
+     return entry(start)?.closed?'休市':'';
+   }
+   return days(start,end).every(x=>scope?x.groups[scope-1].closed:x.closed)?'区间休市':'';
+ }
+ function renderTile(label,start,end,compact,legend){
    if(end<firstDay)return '';
    start=since(start);
    const future=start>today,v=future?null:aggregate(start,cap(end));
+   if(v?.partial)legend.partial=true;
    const selected=start===state.start&&cap(end)===state.end,within=start>=state.start&&end<=state.end;
-   const cls='pcell '+(v?.partial?'partial ':'')+(v?tint(v.amount):'')+(display(v,compact).length>6?' narrowNumber':'')+(within?' within':'')+(selected?' chosen':'');
-   const full=label+' '+start+(v?' '+(v.partial?'已知部分 ':'')+signed(v.amount)+(v.annual!=null?' 年化 '+pct(v.annual):''):' 暂无数据');
+   const closed=!v&&(!future||start===end)&&closureLabel(start,future?end:cap(end));
+   const cls='pcell '+(v?.partial?'partial ':'')+(v?tint(v.amount):closed?'closed':'')+(display(v,compact).length>6?' narrowNumber':'')+(within?' within':'')+(selected?' chosen':'');
+   const full=label+' '+start+(v?' '+(v.partial?'已知部分 ':'')+signed(v.amount)+(v.annual!=null?' 年化 '+pct(v.annual):''):' '+(closed||(future?'':'暂无数据')));
    return '<button type="button" class="'+cls+'" aria-pressed="'+selected+'" aria-label="'+esc(full)+'" data-act="pickPeriod" data-id="'+start+'|'+end+
-     '"'+(future?' disabled':'')+'><span>'+esc(label)+'</span>'+(future?'':'<b>'+display(v,compact)+'</b>')+'</button>';
+     '"'+(future?' disabled':'')+'><span>'+esc(label)+'</span>'+(closed?'<b>休市</b>':future?'':'<b>'+display(v,compact)+'</b>')+'</button>';
  }
  function calendar(delta){
    const {month,scope,tab,rate}=state,year=+month.slice(0,4),mo=+month.slice(5,7);
+   const legend={partial:false};
+   const tile=(label,start,end,compact=false)=>renderTile(label,start,end,compact,legend);
    const five=scope===1;
    let name=year+'年'+mo+'月',grid='',first=month,last=monthEnd(month);
    if(tab===0){
@@ -174,13 +188,18 @@ const PerformanceUI=(()=>{
        btn('perfPreset','自定义','pcell',5)+'</div>';
    }
    const sum=aggregate(first,cap(last)),canNext=last<today,canPrev=first>firstDay;
+   const rest=tab<2&&!sum&&closureLabel(first,cap(last));
+   const caption=rest?'截至 '+short(cap(last)):name+(sum?.partial?'已知小计':'合计');
+   const subtotal=sum?delta(sum.amount)+(sum.annual!=null?'<small>年化 '+pct(sum.annual)+'</small>':''):
+     rest?'本期尚无交易日':'—';
    const move=(i,label,disabled)=>'<button type="button" data-act="moveMonth" data-id="'+i+'" aria-label="'+label+'"'+(disabled?' disabled':'')+'>'+ic(i<0?'back':'next')+'</button>';
    const nav=tab<2?move(-1,'上'+(tab?'一年':'个月'),!canPrev)+'<label class="monthJump">'+name+
      '<input id="monthJump" type="month" min="'+firstDay.slice(0,7)+'" max="'+today.slice(0,7)+'" value="'+month.slice(0,7)+'" aria-label="跳转月份"'+(!canPrev&&!canNext?' disabled':'')+'></label>'+move(1,'下'+(tab?'一年':'个月'),!canNext):name;
    return '<section class="card perfCal" aria-label="估值变化日历">'+strip('perfTab',tabs,tab)+
      '<div class="spread calBar">'+strip('perfMode',['变动额','年化率'],+rate,'pseg')+'<div class="calNav">'+nav+'</div></div>'+
-     grid+(tab<2?'<div class="calFoot"><span>'+name+(sum?.partial?'已知小计':'合计')+'</span>'+(sum?delta(sum.amount)+(sum.annual!=null?'<small>年化 '+pct(sum.annual)+'</small>':''):'—')+'</div>':'')+
-     '<div class="calKey">'+(sum?sum.count+' 天有记录 · '+(sum.estimate?'含估算 · ':''):'')+'— 缺数据'+(sum?.partial?' · 圆点表示仅部分数据':'')+(five?' · 工作日':' · 含周末')+'</div></section>';
+     grid+(tab<2?'<div class="calFoot"><span>'+caption+'</span>'+subtotal+'</div>':'')+
+     '<div class="calKey">'+(sum?sum.count+' 天有记录 · '+(sum.estimate?'含估算 · ':''):'')+
+       (five?'北京时间 · 周一至周五':scope===3?'美东时间':'含周末')+(legend.partial?' · 圆点表示仅部分数据':'')+'</div></section>';
  }
  function render(section,delta){
    firstDay=R.calendarStart(db);
@@ -189,6 +208,7 @@ const PerformanceUI=(()=>{
    if(state.start<firstDay||state.month<firstDay)reset();
    prepare();
    const {start,end,scope,preset}=state,result=aggregate(start,end);
+   const closed=!result&&closureLabel(start,end);
    const current=start===today;
    const ny=Market.usSession();
    const session=ny&&ny<today&&current&&ny>=firstDay&&db.securities?.some(t=>Market.key(t).startsWith('us'))?entry(ny)?.groups[2]:null;
@@ -206,9 +226,10 @@ const PerformanceUI=(()=>{
    return head('估值变化日历',btn('quotes','估值与汇率'))+'<div class="perf" data-ledger-day="'+today+'">'+
      strip('perfPreset',options,preset,'pPresets')+custom+
      '<section class="card folioTotal perfHero"><div class="spread"><strong>'+titleText+'</strong>'+actions+'</div>'+
-     '<small>'+dates+'</small><div class="perfNum"><div class="total">'+(result?delta(result.amount):'—')+'</div>'+
+     '<small>'+dates+'</small>'+(closed?'<div class="marketRest">'+esc(closed)+'</div>':
+     '<div class="perfNum"><div class="total">'+(result?delta(result.amount):'—')+'</div>'+
      '<span class="pRate">单利年化 <b>'+pct(result?.annual)+'</b></span></div>'+
-     '<small>'+(result?(result.partial?'已知部分':'人民币合计')+(result.estimate?' · 含估算':'')+(result.annual==null?' · 年化依据不足':''):'这段时间还没有估值记录')+'</small>'+
+     '<small>'+(result?(result.partial?'已知部分':'人民币合计')+(result.estimate?' · 含估算':'')+(result.annual==null?' · 年化依据不足':''):'这段时间还没有估值记录')+'</small>')+
      (!scope&&result?'<small class="wrap">期初净资产'+(result.opening.estimated?'（估算）':'')+' '+money(result.base)+
        (result.opening.estimated?' · 依据 '+result.opening.at+' 净资产':'')+(result.base<=0?' · 非正数不折算年化':'')+'</small>':'')+
      '</section>'+shortcut+(pull?prompt:'')+
@@ -220,7 +241,7 @@ const PerformanceUI=(()=>{
      (!pull&&WealthUI.canRead()?prompt:'')+
      '<details class="how"><summary>估值变化和年化怎么算</summary>'+
      '<p>从账本起始月 '+firstDay+' 开始统计。更早的收盘价、净值及汇率只作期初参考，不计入变动额或年化天数。</p>'+
-     '<p>全账本汇总五项。空白和横线不当作零。A 股按北京时间，美股按美东交易日。历史用未复权收盘价差乘期初股数，按已登记的买卖倒推股数。同日成交按成交价计入价差，结息单列。首次记录以前按持仓不变估算，未登记的分红和费用可能造成差额。</p>'+
+     '<p>全账本汇总五项。空白和横线不当作零。A 股按北京时间，美股按美东交易日。休市不计缺失行情，股息和结息按实际日期单列。历史用未复权收盘价差乘期初股数，按已登记的买卖倒推股数。同日成交按成交价计入价差。首次记录以前按持仓不变估算，未登记的分红和费用可能造成差额。</p>'+
      '<p>基金按净值日计入。银行理财优先按银行收益日列示。两次已知净值之间沿用前值，估值变动为零，整段变化暂计在后一个净值日。最新净值之后仍待披露。核对银行明细后替换对应的暂计金额。定存从起息日算到到期前一天。余额宝按已登记发放金额计入。以上均不增加流水。</p>'+
      '<p>汇率变动＝留存外币的牌价变动＋换汇成交差额。前日净额含外币现金、投资市值，扣除同币种负债。缺少盘点时，用相邻记录、已记流水和历史市值推算。点开币种可逐日核对。</p>'+
      '<p>留存部分用前日净额扣掉当天卖出的期初外币，乘两天中行现汇卖出价之差，再除以 100。卖出部分用实际到账人民币减去前日折算值。新买入用当日折算值减去实际付款。当日买卖同一笔外币，按实际收付差额计算。外币互换只在转出币种列一次。只认两端金额可核对的交易，不重复计本金。</p>'+

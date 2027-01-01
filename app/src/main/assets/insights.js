@@ -102,12 +102,18 @@ const Insights=(()=>{
  // fills so a later import or undo doesn't require another tick.
  function stocks(d,day,type,quotes,convert){
    const L=ledger(),rows=[],missing=[];
+   const closed=M.closure(type==='美股',day);
+   let held=false;
    for(const t of d.securities||[]){
      if(kind(t)!==type||d.manualMarks?.[t.g]||t.track&&day<t.d.slice(0,10))continue;
      const fills=t.fills||[],signed=f=>f.side==='买入'?f.q:-f.q;
      const q=fine(t.q-fills.filter(f=>f.date>day).reduce((n,f)=>n+signed(f),0));
      const today=fills.filter(f=>f.date===day);
      if(!q&&!today.length)continue;
+     held=true;
+     // A scheduled closure has no expected stock observations. Separately
+     // posted dividends and brokerage interest still belong to this day.
+     if(closed)continue;
      const id=assetId(t),last=t.last;
      const cached=quotes.get(id+'@')?.get(day);
      const live=last?.feed&&last.close&&last.at.slice(0,10)===day;
@@ -121,7 +127,7 @@ const Insights=(()=>{
    }
    const total=L.round(rows.reduce((n,x)=>n+x.cny,0));
    const value=L.round(rows.reduce((n,x)=>n+L.round(x.q*x.now),0));
-   return {rows,missing,total,value,day,at:rows.map(x=>x.at).sort().pop()};
+   return {rows,missing,total,value,day,held,closed,at:rows.map(x=>x.at).sort().pop()};
  }
  function mainland(d,day){return day<R.calendarStart(d)?null:stocks(d,day,'A 股',history(d),(_,x)=>ledger().round(x))}
  const W=typeof module==='undefined'?Wealth:require('./wealth.js');
@@ -307,7 +313,8 @@ const Insights=(()=>{
    const rows=groups.flatMap(g=>g.rows);
    const at=b?.at||(rows.length?day:undefined);
    const base=R.netBase(d,previous);
-   return {day,at,rows,groups,base,total:L.round(groups.reduce((n,g)=>n+g.total,0))};
+   const closed=!rows.length&&groups.some(g=>g.held&&g.closed)&&groups.every(g=>!g.missing.length&&!g.pending.length);
+   return {day,at,rows,groups,base,closed,total:L.round(groups.reduce((n,g)=>n+g.total,0))};
  }
  // Split each day's five subtotals before summing across days. Never
  // turn price movements into ledger rows or count booked interest twice.
@@ -316,7 +323,7 @@ const Insights=(()=>{
    const groups=new Map(),booked=new Set();
    let partial=false,count=0;
    for(const day of days){
-     if(!day.rows.length){partial=true;continue}
+     if(!day.rows.length){if(!day.closed)partial=true;continue}
      count++;
      for(const g of day.groups){
        if(g.pending.length||g.missing.length)partial=true;

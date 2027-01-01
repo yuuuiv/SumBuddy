@@ -4,6 +4,11 @@ Sum 是合计，Buddy 是搭子。SumBuddy 是一个 Android 记账工具，可�
 
 [下载最新版 SumBuddy.apk](https://github.com/yuuuiv/SumBuddy/releases/latest/download/SumBuddy.apk) · [版本记录](https://github.com/yuuuiv/SumBuddy/releases)
 
+## 1.13.9 更新
+
+- A 股按北京日期、美股按美东日期分别判断周末和节假日。估值日历标出「休市」，点开可看节日与下一交易日。美股提前收盘日仍计入行情。
+- 休市不会触发缺行情或部分数据提示。其他市场的变动、股息、券商结息和汇率照常统计。交易日确实缺少报价时仍会提醒。
+
 ## 1.13.8 更新
 
 - 上海交通卡按截图里的位置逐行复读金额和时间，列出已记及可选消费。未读清的记录可补填。同日同价的不同车程可以分别同步。
@@ -243,6 +248,13 @@ Google 表格同步依赖与本应用匹配的账本模板、已有同步基线�
 日期用表格日期格式或 YYYY-MM-DD，金额用原币数值。状态选「续费中」「待核实」「已停用」，估算标记选「是」或「否」。原扣款日可保留 31 日等跨月扣款基准。建议从手机新增，让应用分配稳定编号。停续请修改状态，保留原行和编号。同步时会一并核对备注和扣款账户名称，请勿在备注里填写凭据或卡号。
 
 新增外币收付会锁定「收支流水」新行的 L 列汇率。原币往来结算还会调整新行 H 列的校验和对应项目 L 列的累计结算公式。预览列出相关单元格，需勾选同意并点「确认同步到表格」才会提交。表格需要匹配的账户和模板。
+
+## 交易日历
+
+休市安排随安装包提供，按交易所公告更新。A 股覆盖 2023 至 2027 年，美股覆盖 2023 至 2029 年。范围外只识别周末。休市不生成虚拟报价，年化仍按区间自然日数计算。
+
+- 沪深交易所休市安排见上交所 [2023](https://www.sse.com.cn/disclosure/announcement/general/c/c_20221227_5714458.shtml)、[2024](https://www.sse.com.cn/disclosure/announcement/general/c/c_20231226_5733939.shtml)、[2025](https://www.sse.com.cn/disclosure/announcement/general/c/c_20241223_10767108.shtml)、[2026](https://www.sse.com.cn/disclosure/announcement/general/c/c_20251222_10802507.shtml)、[2027](https://www.sse.com.cn/disclosure/announcement/general/c/c_20261223_10841920.shtml) 和[深交所](https://www.szse.cn/disclosure/notice/t20261223_624535.html)公告。
+- 美股参考纽交所 [2023 至 2025](https://ir.theice.com/press/news-details/2022/NYSE-Group-Announces-2023-2024-and-2025-Holiday-and-Early-Closings-Calendar/default.aspx)、[2025 至 2027](https://ir.theice.com/press/news-details/2024/NYSE-Group-Announces-2025-2026-and-2027-Holiday-and-Early-Closings-Calendar/default.aspx)、[交易时间与休市日历](https://www.nyse.com/trade/hours-calendars)和 [2025 年 1 月 9 日临时休市公告](https://ir.theice.com/press/news-details/2024/The-New-York-Stock-Exchange-Will-Close-Markets-on-January-9-to-Honor-the-Passing-of-Former-President-Jimmy-Carter-on-National-Day-of-Mourning/default.aspx)。
 
 ## 本地构建
 

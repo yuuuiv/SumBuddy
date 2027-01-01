@@ -173,8 +173,13 @@ const Pricing=(()=>{
   </div>`;
  }
  function state(k){
+  const market=k.split(':')[1]?.slice(0,2);
+  if(['us','sh','sz'].includes(market)){
+    const us=market==='us',day=Market.marketNow(us,Date.now()).slice(0,10),closed=Market.closure(us,day);
+    if(closed)return ' · '+day.slice(5)+' '+closed;
+  }
   const value=report?.states[k];
-  return value&&value!=='暂无更新'?' · '+esc(value)+'，沿用原值':'';
+  return value&&value!=='暂无更新'&&!value.endsWith('休市')?' · '+esc(value)+'，沿用原值':'';
  }
  function line(t){
    const v=Market.latest(t),from=v.fromSheet?'表格核对':v.archive&&!t.wm?'天天基金净值':v.feed?Market.provider(t):t.last?'本机核对':'初始估值';

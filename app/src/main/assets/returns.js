@@ -13,11 +13,21 @@ const Returns=(()=>{
    if(!d.series||!d.asof)return d;
    const start=calendarStart(d);
    let series;
-   for(const [key,rows] of Object.entries(d.series)){
-     if(rows.length<2||rows[1][0]>=start)continue;
-     const first=rows.findIndex(([day])=>day>=start);
-     series??={...d.series};
-     series[key]=rows.slice(first<0?-1:first-1);
+   for(const [key,raw] of Object.entries(d.series)){
+     // A stale tick labelled with a holiday cannot be the next session's close.
+     let rows=raw;
+     if(/^(sz|sh|us)/.test(key)){
+       const us=key.startsWith('us');
+       rows=raw.filter(([day])=>!M.closure(us,day));
+     }
+     if(rows.length>=2&&rows[1][0]<start){
+       const first=rows.findIndex(([day])=>day>=start);
+       rows=rows.slice(first<0?-1:first-1);
+     }
+     if(rows.length!==raw.length){
+       series??={...d.series};
+       series[key]=rows;
+     }
    }
    return series?{...d,series}:d;
  }
@@ -61,8 +71,8 @@ const Returns=(()=>{
        const c=k.slice(2),ref=M.activeFX(d,{ccy:c});
        if(day+' 23:00:00'>today||!(ref>0)||Math.abs(+p/100/ref-1)>.25)continue;
      }
-     if(day>local.slice(0,10)||stock&&([0,6].includes(new Date(day).getUTCDay())||
-        day===local.slice(0,10)&&local.slice(11)<(us?'16:00:00':'15:00:00')))continue;
+     if(day>local.slice(0,10)||stock&&(M.closure(us,day)||
+        day===local.slice(0,10)&&local.slice(11)<M.closeTime(us,day)))continue;
      if(!incoming.has(k))incoming.set(k,new Map());
      const points=incoming.get(k);
      const price=bank?Math.round(+p*1e7)/1e9:+p;
